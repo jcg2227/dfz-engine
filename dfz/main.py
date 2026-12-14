@@ -220,26 +220,38 @@ def main():
 
         meta = metadata.write(plan, cfg, example_titles, [h['title'] for h in hist], rng, hist)
         # Thumbnails:
-        #  - files in thumbnails/ (any subfolder) are FINISHED thumbnails, used as they are
-        #  - files in a subfolder named "backgrounds" are clean images; the engine adds the text
+        #  - files in thumbnails/ (any subfolder) are FINISHED thumbnails, used as they are,
+        #    at most `thumbnails.max_uses` times each, least recently used first
         #  - a subfolder named after a workout type (running, lifting, hiit, focus) is preferred
-        #    for that type. Least-used thumbnails go first.
-        st = cfg["style"]
+        #    for that type; a subfolder named "backgrounds" holds clean images (no text)
+        #  - when nothing unused is left, the engine makes its own thumbnail: best clip frame
+        #    (or a clean background) + focused wording, NO year (the year is in the title)
+        st, tcfg_thumb = cfg["style"], cfg.get("thumbnails", {})
         def folder_of(f):
             if "local" in f:
                 return os.path.basename(os.path.dirname(f["local"])).lower()
             return f.get("folder", "").lower()
         thumb_age = last_used("thumbs")
-        finished = [f for f in thumb_files if folder_of(f) != "backgrounds"]
+        thumb_uses: dict[str, int] = {}
+        for h in hist:
+            for x in h.get("thumbs", []):
+                thumb_uses[x] = thumb_uses.get(x, 0) + 1
+        max_uses = int(tcfg_thumb.get("max_uses", 3))
+        finished = [f for f in thumb_files if folder_of(f) != "backgrounds"
+                    and thumb_uses.get(f["id"], 0) < max_uses]
         backgrounds = [f for f in thumb_files if folder_of(f) == "backgrounds"]
         themed = [f for f in finished if folder_of(f) == theme]
-        cands = themed or [f for f in finished if folder_of(f) not in cfg["themes"]] or finished
+        cands = themed or [f for f in finished if folder_of(f) not in cfg["themes"]]
         from PIL import Image
         used_thumb = None
         if cands:
-            pick = sorted(cands, key=lambda f: (-thumb_age.get(f["id"], 10**6), rng.random()))[0]
+            # fewest uses first, then the one rested longest
+            pick = sorted(cands, key=lambda f: (thumb_uses.get(f["id"], 0),
+                                                -thumb_age.get(f["id"], 10**6), rng.random()))[0]
             thumbnail.use_finished(Image.open(fetch(pick, "thumbs")), base + ".jpg")
             used_thumb = pick["id"]
+            print(f"[thumbnail] using uploaded thumbnail {pick['name']} "
+                  f"(use {thumb_uses.get(pick['id'], 0) + 1} of {max_uses})")
         else:
             if backgrounds:
                 pick = sorted(backgrounds, key=lambda f: (-thumb_age.get(f["id"], 10**6), rng.random()))[0]
@@ -247,9 +259,13 @@ def main():
                 used_thumb = pick["id"]
             else:
                 bg = thumbnail.best_frame([s.clip for s in plan.segments], work, rng)
-            thumbnail.make_thumbnail(base + ".jpg", meta["thumb_lines"], meta["year"], bg,
+            lines = tcfg_thumb.get("wording", {}).get(theme) or meta["thumb_lines"]
+            sub = tcfg_thumb.get("subline", {}).get(theme) or meta["thumb_subline"]
+            thumbnail.make_thumbnail(base + ".jpg", lines, "", bg,
                                      os.path.join(ROOT, st["font_display"]), os.path.join(ROOT, st["font_body"]),
-                                     subline=meta["thumb_subline"], accent=tuple(st["accent_rgb"]))
+                                     subline=sub, accent=tuple(st["accent_rgb"]))
+            print("[thumbnail] every uploaded thumbnail has been used "
+                  f"{max_uses}x: made one from the clips (no year)")
         json.dump({"meta": meta, "plan": plan.to_dict()}, open(base + ".json", "w"), indent=1, default=str)
 
         entry = {"made": stamp, "theme": theme, "title": meta["title"], "lead": meta.get("lead"),

@@ -47,6 +47,21 @@ rotation:
   clip_cooldown_videos: 3    # don't reuse a clip in the next N videos if avoidable
   track_cooldown_videos: 6   # don't reuse a track in the next N videos
 
+thumbnails:
+  max_uses: 3               # each uploaded thumbnail is used for at most 3 videos (spread out)
+  # When no unused uploaded thumbnail is left, the engine makes its own from the
+  # best clip frame with this wording (no year - the year goes in the title only).
+  wording:
+    lifting: ["GYM", "MOTIVATION", "MUSIC"]
+    running: ["RUNNING", "MUSIC"]
+    hiit: ["HIIT", "WORKOUT", "MUSIC"]
+    focus: ["FOCUS", "MODE"]
+  subline:
+    lifting: "DARK TECHNO GYM MIX"
+    running: "FAST TECHNO RUNNING MIX"
+    hiit: "HIGH ENERGY WORKOUT MIX"
+    focus: "DARK TECHNO FOR DEEP WORK"
+
 style:
   font_display: "assets/fonts/Anton-Regular.ttf"
   font_body: "assets/fonts/ArchivoBlack-Regular.ttf"

@@ -100,7 +100,13 @@ def make_thumbnail(out_path: str, lines: list[str], badge: str, background: Imag
     d = ImageDraw.Draw(img)
 
     max_w = int(W * 0.56)
-    y = 40
+    # measure the text block first so it can sit centered when there's no year badge
+    est = 0
+    for i, line in enumerate(lines[:3]):
+        est += int(_fit_font(d, line, font_display, max_w, 190 if len(lines) <= 2 else 150).size * 1.02)
+    if subline:
+        est += 80
+    y = 40 if badge else max(40, (H - est) // 2 - 10)
     palette = [((255, 255, 255), (225, 225, 230)),
                ((255, 214, 64), (255, 120, 20)),
                ((255, 214, 64), (255, 120, 20))]
@@ -113,6 +119,7 @@ def make_thumbnail(out_path: str, lines: list[str], badge: str, background: Imag
     if subline:
         f = _fit_font(d, subline, font_body, max_w, 40, 24)
         tw = d.textlength(subline, font=f)
+        y += 22
         d.rectangle([44, y + 8, 44 + tw + 28, y + 8 + f.size + 22], fill=accent)
         d.text((58, y + 16), subline, font=f, fill="white")
         y += f.size + 40
