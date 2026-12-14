@@ -141,6 +141,9 @@ def main():
                 os.remove(p)  # free disk; re-downloaded only if used
             print(f"[music] analyzed {ti.title}: {ti.bpm} BPM, energy {ti.energy}")
         tracks.append(TrackInfo(**(info | {"path": f["id"]})))
+    if not tracks or not clip_files:
+        raise RuntimeError(f"Library looks empty: {len(tracks)} tracks, {len(clip_files)} clips found. "
+                           "Check the DFZ Library/music and DFZ Library/clips folders.")
     by_id = {f["id"]: f for f in track_files}
 
     example_titles = []
@@ -182,13 +185,20 @@ def main():
         when, slot_minutes = slots[n]
         minutes = args.minutes or slot_minutes
         seed = rng.randrange(10**9)
-        recent_tracks = {t for h in hist[-cfg["rotation"]["track_cooldown_videos"]:] for t in h["tracks"]}
-        recent_clips = {c for h in hist[-cfg["rotation"]["clip_cooldown_videos"]:] for c in h.get("clips", [])}
+        # How long ago (in videos) each song / clip was last used. Never used = very old.
+        def last_used(key):
+            age = {}
+            for i, h in enumerate(reversed(hist)):
+                for x in h.get(key, []):
+                    age.setdefault(x, i)
+            return age
+        track_age, clip_age = last_used("tracks"), last_used("clips")
+        recent_tracks = {t for t, a in track_age.items() if a < cfg["rotation"]["track_cooldown_videos"]}
 
-        # Clip pool: prefer clips not used recently; download a subset that covers the video.
-        pool = [f for f in clip_files if f["id"] not in recent_clips] or clip_files
-        rng.shuffle(pool)
-        pool = pool[: max(25, min(len(pool), 60))]
+        # Clip pool: least recently used first (never-used clips first), with a little
+        # randomness so the order isn't predictable. Up to 60 clips per video.
+        ranked = sorted(clip_files, key=lambda f: (-clip_age.get(f["id"], 10**6), rng.random()))
+        pool = ranked[: min(len(ranked), 60)]
         clips, id_by_path = [], {}
         for f in pool:
             p = fetch(f, "clips")
@@ -197,7 +207,8 @@ def main():
             clips.append(Clip(p, d, f["name"]))
 
         plan = make_plan(theme, cfg, tracks, clips, minutes, seed,
-                         recently_used_tracks=recent_tracks, max_seconds=args.max_seconds)
+                         recently_used_tracks=recent_tracks, max_seconds=args.max_seconds,
+                         track_age=track_age)
         for t in plan.tracks:  # swap track ids for downloaded paths
             t["id"] = t["path"]
             t["path"] = fetch(by_id[t["id"]], "music")

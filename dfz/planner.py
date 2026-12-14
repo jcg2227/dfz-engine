@@ -52,10 +52,17 @@ class Plan:
 
 
 def pick_tracks(theme_cfg: dict, tracks: list[TrackInfo], target: float, xfade: float,
-                rng: random.Random, recently_used: set[str] = frozenset()) -> list[TrackInfo]:
+                rng: random.Random, recently_used: set[str] = frozenset(),
+                track_age: dict[str, int] | None = None) -> list[TrackInfo]:
     lo, hi = theme_cfg["bpm"]
-    fits = [t for t in tracks if lo <= t.bpm <= hi and t.title not in recently_used]
-    if not fits:  # fall back: closest tempos
+    age = track_age or {}
+    # Songs in the right tempo range; rested songs (not in the last few videos) first,
+    # then the ones rested longest, so every song gets its turn.
+    in_range = [t for t in tracks if lo <= t.bpm <= hi]
+    rested = [t for t in in_range if t.title not in recently_used]
+    fits = rested if len(rested) >= 3 else sorted(
+        in_range, key=lambda t: -age.get(t.title, 10**6))[: max(3, len(in_range) // 2)]
+    if not fits:  # nothing in range at all: closest tempos
         mid = (lo + hi) / 2
         fits = sorted(tracks, key=lambda t: abs(t.bpm - mid))[: max(3, len(tracks) // 2)]
     # One version per song title (the library has several takes of each song).
@@ -64,6 +71,8 @@ def pick_tracks(theme_cfg: dict, tracks: list[TrackInfo], target: float, xfade: 
         by_title.setdefault(t.title, []).append(t)
     titles = list(by_title)
     rng.shuffle(titles)
+    # never-used / longest-rested songs get picked first (pop() takes from the end)
+    titles.sort(key=lambda ti: age.get(ti, 10**6))
     chosen, total = [], 0.0
     while total < target and titles:
         t = rng.choice(by_title[titles.pop()])
@@ -73,7 +82,8 @@ def pick_tracks(theme_cfg: dict, tracks: list[TrackInfo], target: float, xfade: 
     if total < target:
         mid = (lo + hi) / 2
         used = {t.title for t in chosen}
-        extra = sorted((t for t in tracks if t.title not in used), key=lambda t: abs(t.bpm - mid))
+        extra = sorted((t for t in tracks if t.title not in used),
+                       key=lambda t: (abs(t.bpm - mid) // 10, -age.get(t.title, 10**6)))
         for t in extra:
             if total >= target:
                 break
@@ -120,14 +130,14 @@ def _section_labels(sections: list[str], n: int) -> list[str]:
 
 def make_plan(theme: str, cfg: dict, tracks: list[TrackInfo], clips: list[Clip],
               minutes: int, seed: int, recently_used_tracks=frozenset(),
-              max_seconds: float | None = None) -> Plan:
+              max_seconds: float | None = None, track_age: dict | None = None) -> Plan:
     rng = random.Random(seed)
     tcfg = cfg["themes"][theme]
     fps = cfg["video"]["fps"]
     xfade = cfg["video"]["crossfade_seconds"]
     target = minutes * 60.0
 
-    chosen = pick_tracks(tcfg, tracks, target, xfade, rng, recently_used_tracks)
+    chosen = pick_tracks(tcfg, tracks, target, xfade, rng, recently_used_tracks, track_age)
 
     # Lay tracks on the timeline with crossfades.
     placed, offset = [], 0.0
