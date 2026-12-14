@@ -55,9 +55,9 @@ class Drive:
 
     def list_tree(self, folder_id: str) -> list[dict]:
         """All files under a folder (recursive), with size and video duration."""
-        out, stack = [], [folder_id]
+        out, stack = [], [(folder_id, "")]
         while stack:
-            fid = stack.pop()
+            fid, fname = stack.pop()
             token = None
             while True:
                 r = self.svc.files().list(
@@ -66,8 +66,9 @@ class Drive:
                     supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
                 for f in r["files"]:
                     if f["mimeType"] == FOLDER:
-                        stack.append(f["id"])
+                        stack.append((f["id"], f["name"]))
                     else:
+                        f["folder"] = fname
                         out.append(f)
                 token = r.get("nextPageToken")
                 if not token:

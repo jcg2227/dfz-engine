@@ -126,3 +126,18 @@ def make_thumbnail(out_path: str, lines: list[str], badge: str, background: Imag
     d.rectangle([0, H - 12, W, H], fill=accent)
     img.save(out_path, quality=92)
     return out_path
+
+
+def use_finished(src: Image.Image, out_path: str) -> str:
+    """A ready-made thumbnail (text already on it): fit to 1280x720 and save under 2 MB."""
+    img = src.convert("RGB")
+    r = max(W / img.width, H / img.height)
+    img = img.resize((round(img.width * r), round(img.height * r)), Image.LANCZOS)
+    x, y = (img.width - W) // 2, (img.height - H) // 2
+    img = img.crop((x, y, x + W, y + H))
+    q = 92
+    while True:
+        img.save(out_path, quality=q)
+        if os.path.getsize(out_path) < 1_900_000 or q <= 60:
+            return out_path
+        q -= 8

@@ -18,6 +18,12 @@ Automatic videos for **Discipline Frequency Zone**, built from the `DFZ Library`
 
 **To cancel a video:** delete it in YouTube Studio before it goes public. Otherwise there's nothing to do.
 
+## Thumbnails (`DFZ Library/thumbnails`)
+- Images here are **finished thumbnails** (your text, logo and year already on them). They're used as they are, least-used first.
+- Optional subfolders `running`, `lifting`, `hiit`, `focus`: those thumbnails are used only for that workout type.
+- Optional subfolder `backgrounds`: clean images with no text. The engine writes the text on them (used only if there are no finished thumbnails).
+- Empty folder: the engine builds a thumbnail from the best frame of the clips.
+
 ## Settings
 Everything lives in `config.yaml` (edit it on GitHub, Save/Commit): days and lengths, publish time, themes, BPM ranges, keywords, links, colors, email.
 

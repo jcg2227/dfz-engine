@@ -219,21 +219,43 @@ def main():
         render(plan, cfg, os.path.join(work, f"render_{n}"), base + ".mp4", ROOT, threads=args.threads)
 
         meta = metadata.write(plan, cfg, example_titles, [h['title'] for h in hist], rng, hist)
-        if thumb_files:
-            bg_path = fetch(rng.choice(thumb_files), "thumbs")
-            from PIL import Image
-            bg = Image.open(bg_path).convert("RGB")
-        else:
-            bg = thumbnail.best_frame([s.clip for s in plan.segments], work, rng)
+        # Thumbnails:
+        #  - files in thumbnails/ (any subfolder) are FINISHED thumbnails, used as they are
+        #  - files in a subfolder named "backgrounds" are clean images; the engine adds the text
+        #  - a subfolder named after a workout type (running, lifting, hiit, focus) is preferred
+        #    for that type. Least-used thumbnails go first.
         st = cfg["style"]
-        thumbnail.make_thumbnail(base + ".jpg", meta["thumb_lines"], meta["year"], bg,
-                                 os.path.join(ROOT, st["font_display"]), os.path.join(ROOT, st["font_body"]),
-                                 subline=meta["thumb_subline"], accent=tuple(st["accent_rgb"]))
+        def folder_of(f):
+            if "local" in f:
+                return os.path.basename(os.path.dirname(f["local"])).lower()
+            return f.get("folder", "").lower()
+        thumb_age = last_used("thumbs")
+        finished = [f for f in thumb_files if folder_of(f) != "backgrounds"]
+        backgrounds = [f for f in thumb_files if folder_of(f) == "backgrounds"]
+        themed = [f for f in finished if folder_of(f) == theme]
+        cands = themed or [f for f in finished if folder_of(f) not in cfg["themes"]] or finished
+        from PIL import Image
+        used_thumb = None
+        if cands:
+            pick = sorted(cands, key=lambda f: (-thumb_age.get(f["id"], 10**6), rng.random()))[0]
+            thumbnail.use_finished(Image.open(fetch(pick, "thumbs")), base + ".jpg")
+            used_thumb = pick["id"]
+        else:
+            if backgrounds:
+                pick = sorted(backgrounds, key=lambda f: (-thumb_age.get(f["id"], 10**6), rng.random()))[0]
+                bg = Image.open(fetch(pick, "thumbs")).convert("RGB")
+                used_thumb = pick["id"]
+            else:
+                bg = thumbnail.best_frame([s.clip for s in plan.segments], work, rng)
+            thumbnail.make_thumbnail(base + ".jpg", meta["thumb_lines"], meta["year"], bg,
+                                     os.path.join(ROOT, st["font_display"]), os.path.join(ROOT, st["font_body"]),
+                                     subline=meta["thumb_subline"], accent=tuple(st["accent_rgb"]))
         json.dump({"meta": meta, "plan": plan.to_dict()}, open(base + ".json", "w"), indent=1, default=str)
 
         entry = {"made": stamp, "theme": theme, "title": meta["title"], "lead": meta.get("lead"),
                  "tracks": [t["title"] for t in plan.tracks],
-                 "clips": sorted({id_by_path[s.clip] for s in plan.segments})}
+                 "clips": sorted({id_by_path[s.clip] for s in plan.segments}),
+                 "thumbs": [used_thumb] if used_thumb else []}
 
         if not args.dry_run:
             vid = yt.upload(base + ".mp4", meta, when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
