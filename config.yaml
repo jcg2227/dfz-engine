@@ -1,0 +1,129 @@
+# DFZ Engine settings — edit these instead of the code.
+
+channel:
+  name: "Discipline Frequency Zone"
+  short: "DFZ"
+  tagline: "WHEN MOTIVATION FADES, DISCIPLINE TAKES OVER"
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+  crf: 20            # quality (lower = better/bigger). 18-22 is normal.
+  preset: veryfast   # encode speed
+  intro_seconds: 4   # title card at the start
+  crossfade_seconds: 4
+
+# Workout themes. Each video picks one; tracks are matched by BPM.
+# BPM ranges assume the engine's "felt tempo" (half/double-time folded into 100-200).
+themes:
+  running:
+    label: "RUNNING"
+    bpm: [150, 200]
+    cut_beats: [4, 8]        # cut every 4 or 8 beats
+    sections: ["WARM-UP", "PACE", "PUSH", "SPRINT", "COOL DOWN"]
+    title_hint: "running / treadmill / cardio, fast tempo"
+  lifting:
+    label: "HEAVY LIFTING"
+    bpm: [120, 150]
+    cut_beats: [8, 8, 16]
+    sections: ["WARM-UP", "WORK SET", "HEAVY SET", "FINISHER", "COOL DOWN"]
+    title_hint: "gym / bodybuilding / heavy lifting, dark and aggressive"
+  hiit:
+    label: "HIIT"
+    bpm: [135, 175]
+    cut_beats: [4, 4, 8]
+    sections: ["WARM-UP", "ROUND 1", "ROUND 2", "ROUND 3", "FINISHER"]
+    title_hint: "HIIT / circuit training / fat burn, high energy"
+  focus:
+    label: "FOCUS"
+    bpm: [100, 135]
+    cut_beats: [16, 16, 32]
+    sections: ["LOCK IN", "DEEP WORK", "STAY ON IT", "FINAL PUSH"]
+    title_hint: "focus / morning routine / discipline, steady and hypnotic"
+
+# How often things may repeat
+rotation:
+  clip_cooldown_videos: 3    # don't reuse a clip in the next N videos if avoidable
+  track_cooldown_videos: 6   # don't reuse a track in the next N videos
+
+style:
+  font_display: "assets/fonts/Anton-Regular.ttf"
+  font_body: "assets/fonts/ArchivoBlack-Regular.ttf"
+  accent: "0xE3242B"         # DFZ red
+  accent_rgb: [227, 36, 43]
+  cool_rgb: [40, 120, 255]   # DFZ blue
+
+# Weekly batch: how many videos, and when they go public.
+schedule:
+  # One video per publish day, each with its own length (minutes).
+  publish_days:
+    Mon: 22
+    Wed: 25
+    Fri: 30
+    Sun: 45
+  publish_time: "17:00"
+  timezone: "America/New_York"
+  review_hours: 36          # earliest a new video can go public after it's made
+  fill_ahead_days: 4        # the daily run fills empty slots up to this many days ahead
+  max_per_run: 1            # videos per daily run (keeps each run short)
+  theme_rotation: ["lifting", "running", "hiit", "lifting", "focus", "running"]
+
+youtube:
+  category_id: "10"         # Music
+  ai_disclosure: false      # set true to mark videos as altered/synthetic content
+  # Each video is added to its workout playlist (created automatically if missing).
+  playlists:
+    lifting: "Gym Motivation Music – Heavy Lifting | DFZ"
+    running: "Running Music – Fast Techno for Running | DFZ"
+    hiit: "HIIT Workout Music | DFZ"
+    focus: "Dark Techno for Focus & Discipline | DFZ"
+
+drive:
+  library_folder: "DFZ Library"
+  engine_folder: "_engine"  # created inside the library: state + history
+
+notify:
+  email: "jimmy@voralltech.com"
+
+gemini:
+  model: "gemini-2.5-flash"
+
+# Titles & descriptions (discovery)
+seo:
+  # Your proven top titles (from the channel page; endings approximate). Gemini studies these;
+  # once connected, the engine also pulls your current most-viewed titles live.
+  proven_titles:
+    - "BEST WORKOUT MUSIC 2027 ⚡ GYM MOTIVATION MUSIC"            # 748K
+    - "Gym Motivation Music | Best Gym Workout Songs | Gym Music"  # 412K
+    - "Running Music 2027 - Best Running Music | Running Mix"      # 313K
+    - "Workout Mix 2027 💪 Best Gym Music Playlist 🏋️"            # 203K
+    - "Beast Mode Workout Music 2027 🔥 Dark Techno Gym Mix"       # 67K
+    - "BEST GYM MUSIC 2027 ⚡ FITNESS, GYM, WORKOUT MOTIVATION"    # 46K
+  # Search phrases people actually type, per theme. The title leads with one
+  # "primary" phrase and adds a "secondary" one.
+  keywords:
+    lifting:
+      primary: ["Gym Motivation Music", "Best Gym Music", "Workout Music", "Gym Workout Songs", "Bodybuilding Music"]
+      secondary: ["Dark Techno Gym Mix", "Beast Mode Workout", "Heavy Lifting Music", "Gym Phonk", "Aggressive Workout Music"]
+    running:
+      primary: ["Running Music", "Best Running Music", "Running Mix", "Treadmill Workout Music", "Cardio Music"]
+      secondary: ["Fast Techno for Running", "Running Motivation", "{bpm} BPM Running", "Jogging Music", "Running Playlist"]
+    hiit:
+      primary: ["HIIT Workout Music", "Workout Mix", "Fat Burning Workout Music", "Cardio Workout Music", "Gym Music"]
+      secondary: ["High Energy Techno", "Circuit Training Music", "Workout Motivation", "Beast Mode", "Gym Phonk Mix"]
+    focus:
+      primary: ["Dark Techno Mix", "Focus Music", "Deep Focus Techno", "Discipline Music", "Morning Motivation Music"]
+      secondary: ["Music for Work & Study", "Hypnotic Techno", "Lock In Music", "Productivity Music", "Night Drive Techno"]
+  # Learning: after each video has been public 7+ days, its views are checked and
+  # the search phrase it led with gets a bonus (or penalty) in future title scoring.
+  learn_after_days: 7
+  emoji:
+    lifting: ["⚡", "🔥", "💪", "🏋️"]
+    running: ["⚡", "🔥", "🏃", "💨"]
+    hiit: ["⚡", "🔥", "💪", "⏱️"]
+    focus: ["⚡", "🧠", "🌑", "🎧"]
+  links:
+    spotify: "https://open.spotify.com/artist/6ztHxmkO9uf6Hn4O2tcrXR"
+    apple_music: "https://music.apple.com/us/artist/discipline-frequency-zone/1896447475"
+    subscribe: "https://www.youtube.com/@Disciplinefrequencyzone?sub_confirmation=1"

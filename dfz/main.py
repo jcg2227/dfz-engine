@@ -1,0 +1,289 @@
+"""DFZ Engine — weekly batch.
+
+Cloud (normal):   python -m dfz.main
+Local test:       python -m dfz.main --local /path/to/library --dry-run --count 1
+
+A run: read library -> analyze new tracks -> for each video: plan, download,
+render, write title/description, make thumbnail -> upload to YouTube as
+PRIVATE with a scheduled publish time -> log -> delete local files -> email.
+
+Review: every video sits private until its publish time (review_hours or
+more). To reject one, delete it in YouTube Studio before then. Doing
+nothing means it goes live on schedule.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import random
+import shutil
+import subprocess
+import tempfile
+from zoneinfo import ZoneInfo
+
+import yaml
+
+from . import metadata, thumbnail
+from .music import TrackInfo, analyze, clean_title
+from .planner import Clip, make_plan
+from .render import render
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AUDIO = (".wav", ".mp3", ".m4a", ".flac", ".aac")
+VIDEO = (".mp4", ".mov", ".m4v", ".webm")
+IMAGE = (".jpg", ".jpeg", ".png", ".webp")
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def publish_slots(cfg: dict, count: int, taken: list[str]) -> list[tuple[dt.datetime, int]]:
+    """Next free (publish time, minutes) slots, one per configured publish day."""
+    s = cfg["schedule"]
+    tz = ZoneInfo(s["timezone"])
+    hh, mm = map(int, s["publish_time"].split(":"))
+    earliest = dt.datetime.now(tz) + dt.timedelta(hours=s["review_hours"])
+    taken_set = set(taken)
+    slots, day = [], earliest.date()
+    while len(slots) < count:
+        name = DAYS[day.weekday()]
+        if name in s["publish_days"]:
+            t = dt.datetime(day.year, day.month, day.day, hh, mm, tzinfo=tz)
+            if t >= earliest and t.isoformat() not in taken_set:
+                slots.append((t, int(s["publish_days"][name])))
+        day += dt.timedelta(days=1)
+    return slots
+
+
+def probe_duration(p: str) -> float:
+    return float(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]))
+
+
+class LocalLibrary:
+    """A library folder on disk (for testing): clips/, music/, thumbnails/."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.state_path = os.path.join(path, "_engine", "state.json")
+
+    def files(self, sub, exts):
+        return sorted(p for p in glob.glob(os.path.join(self.path, sub, "**", "*"), recursive=True)
+                      if p.lower().endswith(exts))
+
+    def load_state(self):
+        return json.load(open(self.state_path)) if os.path.exists(self.state_path) else {"tracks": {}, "history": []}
+
+    def save_state(self, st):
+        os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
+        json.dump(st, open(self.state_path, "w"), indent=1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--local", help="local library folder instead of Google Drive")
+    ap.add_argument("--dry-run", action="store_true", help="render only, no YouTube upload")
+    ap.add_argument("--count", type=int)
+    ap.add_argument("--theme")
+    ap.add_argument("--minutes", type=int)
+    ap.add_argument("--max-seconds", type=float, help="cap length (for quick tests)")
+    ap.add_argument("--out", default="out")
+    ap.add_argument("--threads", type=int, default=os.cpu_count() or 2)
+    args = ap.parse_args()
+
+    cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
+    sch = cfg["schedule"]
+    # Default: make videos only for empty publish slots in the next few days,
+    # at most `max_per_run` per run (keeps each GitHub run well under its time limit).
+    count = args.count or sch.get("max_per_run", 1)
+    work = tempfile.mkdtemp(prefix="dfz_")
+    os.makedirs(args.out, exist_ok=True)
+    rng = random.Random()
+
+    # ---------------- library + state
+    drive = yt = None
+    if args.local:
+        lib = LocalLibrary(args.local)
+        state = lib.load_state()
+        track_files = [{"id": p, "name": os.path.basename(p), "local": p} for p in lib.files("music", AUDIO)]
+        clip_files = [{"id": p, "name": os.path.basename(p), "local": p} for p in lib.files("clips", VIDEO)]
+        thumb_files = [{"id": p, "name": os.path.basename(p), "local": p} for p in lib.files("thumbnails", IMAGE)]
+    else:
+        from .google_io import Drive
+        drive = Drive()
+        lib_id = drive.find_folder(cfg["drive"]["library_folder"])
+        eng_id = drive.ensure_folder(cfg["drive"]["engine_folder"], lib_id)
+        state = drive.read_json(eng_id, "state.json", {"tracks": {}, "history": []})
+        sub = {name: drive.find_folder(name, lib_id) for name in ("clips", "music", "thumbnails")}
+        track_files = [f for f in drive.list_tree(sub["music"]) if f["name"].lower().endswith(AUDIO)]
+        clip_files = [f for f in drive.list_tree(sub["clips"]) if f["name"].lower().endswith(VIDEO)]
+        thumb_files = [f for f in drive.list_tree(sub["thumbnails"]) if f["name"].lower().endswith(IMAGE)] if sub["thumbnails"] else []
+
+    def fetch(f, folder):
+        if "local" in f:
+            return f["local"]
+        os.makedirs(os.path.join(work, folder), exist_ok=True)
+        ext = os.path.splitext(f["name"])[1]
+        return drive.download(f["id"], os.path.join(work, folder, f["id"] + ext))
+
+    # ---------------- analyze any new tracks (once per track, cached in state)
+    tracks: list[TrackInfo] = []
+    for f in track_files:
+        info = state["tracks"].get(f["id"])
+        if not info:
+            p = fetch(f, "music")
+            ti = analyze(p)
+            ti.title = clean_title(f["name"])
+            info = ti.__dict__ | {"path": None}
+            state["tracks"][f["id"]] = info
+            if "local" not in f:
+                os.remove(p)  # free disk; re-downloaded only if used
+            print(f"[music] analyzed {ti.title}: {ti.bpm} BPM, energy {ti.energy}")
+        tracks.append(TrackInfo(**(info | {"path": f["id"]})))
+    by_id = {f["id"]: f for f in track_files}
+
+    example_titles = []
+    if not args.dry_run:
+        from .google_io import YouTube
+        yt = YouTube()
+        try:
+            example_titles = yt.top_titles()
+        except Exception as e:
+            print(f"[youtube] could not read top titles: {e}")
+
+    hist = state["history"]
+    # Learning: record 7-day views for videos old enough, to steer future titles.
+    if yt:
+        due = [h for h in hist if h.get("video_id") and h.get("views_7d") is None and h.get("publish_at")
+               and dt.datetime.fromisoformat(h["publish_at"]) <
+               dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=cfg["seo"]["learn_after_days"])]
+        if due:
+            try:
+                v = yt.views([h["video_id"] for h in due])
+                for h in due:
+                    h["views_7d"] = v.get(h["video_id"], 0)
+                print(f"[learn] recorded views for {len(due)} videos")
+            except Exception as e:
+                print(f"[learn] skipped: {e}")
+    slots = publish_slots(cfg, count, [h.get("publish_at", "") for h in hist])
+    if not args.count and not args.dry_run:
+        horizon = dt.datetime.now(ZoneInfo(sch["timezone"])) + dt.timedelta(days=sch.get("fill_ahead_days", 4))
+        slots = [s for s in slots if s[0] <= horizon]
+        if not slots:
+            print("[schedule] every publish slot in the next days is already filled — nothing to do")
+            if not args.local:
+                drive.write_json(eng_id, "state.json", state)
+            return
+        count = len(slots)
+    made = []
+    for n in range(count):
+        theme = args.theme or sch["theme_rotation"][len(hist) % len(sch["theme_rotation"])]
+        when, slot_minutes = slots[n]
+        minutes = args.minutes or slot_minutes
+        seed = rng.randrange(10**9)
+        recent_tracks = {t for h in hist[-cfg["rotation"]["track_cooldown_videos"]:] for t in h["tracks"]}
+        recent_clips = {c for h in hist[-cfg["rotation"]["clip_cooldown_videos"]:] for c in h.get("clips", [])}
+
+        # Clip pool: prefer clips not used recently; download a subset that covers the video.
+        pool = [f for f in clip_files if f["id"] not in recent_clips] or clip_files
+        rng.shuffle(pool)
+        pool = pool[: max(25, min(len(pool), 60))]
+        clips, id_by_path = [], {}
+        for f in pool:
+            p = fetch(f, "clips")
+            id_by_path[p] = f["id"]
+            d = (int(f.get("videoMediaMetadata", {}).get("durationMillis", 0)) / 1000) or probe_duration(p)
+            clips.append(Clip(p, d, f["name"]))
+
+        plan = make_plan(theme, cfg, tracks, clips, minutes, seed,
+                         recently_used_tracks=recent_tracks, max_seconds=args.max_seconds)
+        for t in plan.tracks:  # swap track ids for downloaded paths
+            t["id"] = t["path"]
+            t["path"] = fetch(by_id[t["id"]], "music")
+
+        stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+        base = os.path.join(args.out, f"dfz_{stamp}_{theme}")
+        print(f"[render] for {when:%a %b %d}: {plan.total/60:.1f} min {theme}: {[t['title'] for t in plan.tracks]}")
+        render(plan, cfg, os.path.join(work, f"render_{n}"), base + ".mp4", ROOT, threads=args.threads)
+
+        meta = metadata.write(plan, cfg, example_titles, [h['title'] for h in hist], rng, hist)
+        if thumb_files:
+            bg_path = fetch(rng.choice(thumb_files), "thumbs")
+            from PIL import Image
+            bg = Image.open(bg_path).convert("RGB")
+        else:
+            bg = thumbnail.best_frame([s.clip for s in plan.segments], work, rng)
+        st = cfg["style"]
+        thumbnail.make_thumbnail(base + ".jpg", meta["thumb_lines"], meta["year"], bg,
+                                 os.path.join(ROOT, st["font_display"]), os.path.join(ROOT, st["font_body"]),
+                                 subline=meta["thumb_subline"], accent=tuple(st["accent_rgb"]))
+        json.dump({"meta": meta, "plan": plan.to_dict()}, open(base + ".json", "w"), indent=1, default=str)
+
+        entry = {"made": stamp, "theme": theme, "title": meta["title"], "lead": meta.get("lead"),
+                 "tracks": [t["title"] for t in plan.tracks],
+                 "clips": sorted({id_by_path[s.clip] for s in plan.segments})}
+
+        if not args.dry_run:
+            vid = yt.upload(base + ".mp4", meta, when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+                            cfg["youtube"]["category_id"], cfg["youtube"]["ai_disclosure"])
+            yt.set_thumbnail(vid, base + ".jpg")
+            pl_name = cfg["youtube"].get("playlists", {}).get(theme)
+            if pl_name:
+                try:
+                    pl = state.setdefault("playlists", {}).get(theme) or yt.ensure_playlist(
+                        pl_name, f"{pl_name.split('|')[0].strip()} — original music by {cfg['channel']['name']}.")
+                    state["playlists"][theme] = pl
+                    yt.add_to_playlist(vid, pl)
+                except Exception as e:
+                    print(f"[youtube] playlist step skipped: {e}")
+            entry |= {"video_id": vid, "publish_at": when.isoformat()}
+            # Remove the big render once YouTube has it (it already confirmed the upload).
+            os.remove(base + ".mp4")
+            print(f"[youtube] uploaded {vid}, goes public {when:%a %b %d %I:%M %p}")
+        hist.append(entry)
+        made.append(entry)
+        for t in plan.tracks:  # free disk between videos
+            if t["path"].startswith(work):
+                os.remove(t["path"])
+
+    # ---------------- save state, notify, clean up
+    if args.local:
+        lib.save_state(state)
+    elif not args.dry_run:   # test runs never touch the real history
+        drive.write_json(eng_id, "state.json", state)
+        if cfg["notify"].get("email"):
+            from .google_io import send_email
+            rows = "".join(
+                f"<li><b>{e['title']}</b><br>Goes public {dt.datetime.fromisoformat(e['publish_at']):%A %b %d, %I:%M %p} — "
+                f"<a href='https://studio.youtube.com/video/{e['video_id']}/edit'>review in Studio</a></li>"
+                for e in made)
+            send_email(cfg["notify"]["email"], f"DFZ: {len(made)} new videos scheduled",
+                       f"<p>This week's videos are uploaded as private and scheduled.</p><ul>{rows}</ul>"
+                       f"<p>To cancel one, delete it in YouTube Studio before its time. Otherwise there's nothing to do.</p>")
+    shutil.rmtree(work, ignore_errors=True)
+    print(json.dumps(made, indent=1))
+
+
+def run_safely():
+    """Run, and email an alert if anything breaks (so a failure never goes unnoticed)."""
+    try:
+        main()
+    except Exception:
+        import traceback
+        err = traceback.format_exc()
+        print(err)
+        try:
+            cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
+            if os.environ.get("DFZ_DRIVE_REFRESH_TOKEN") and cfg["notify"].get("email"):
+                from .google_io import send_email
+                send_email(cfg["notify"]["email"], "DFZ engine: this week's run FAILED",
+                           "<p>The weekly run stopped with an error, so no new videos were scheduled.</p>"
+                           f"<pre>{err[-3000:]}</pre><p>Forward this email to Claude to get it fixed.</p>")
+        except Exception:
+            pass
+        raise
+
+
+if __name__ == "__main__":
+    run_safely()

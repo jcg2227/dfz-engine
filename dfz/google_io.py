@@ -1,0 +1,196 @@
+"""Google Drive, YouTube and Gmail access.
+
+Secrets (set once in GitHub -> Settings -> Secrets and variables -> Actions):
+  GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  - the "DFZ Engine" OAuth client (Vorall project)
+  DFZ_DRIVE_REFRESH_TOKEN  - jimmy@voralltech.com: Drive library + email notice
+  DFZ_YT_REFRESH_TOKEN     - signed in with the Discipline Frequency Zone channel selected
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+from email.mime.text import MIMEText
+import base64
+
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload, MediaIoBaseUpload
+
+DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/gmail.send"]
+YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
+FOLDER = "application/vnd.google-apps.folder"
+
+
+def _creds(env: str, scopes: list[str]) -> Credentials:
+    missing = [k for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", env) if not os.environ.get(k)]
+    if missing:
+        raise RuntimeError(f"Missing secret(s): {', '.join(missing)}")
+    return Credentials(None, refresh_token=os.environ[env].strip(),
+                       client_id=os.environ["GOOGLE_CLIENT_ID"].strip(),
+                       client_secret=os.environ["GOOGLE_CLIENT_SECRET"].strip(),
+                       token_uri="https://oauth2.googleapis.com/token", scopes=scopes)
+
+
+# ---------------------------------------------------------------- Drive
+class Drive:
+    def __init__(self):
+        self.svc = build("drive", "v3", credentials=_creds("DFZ_DRIVE_REFRESH_TOKEN", DRIVE_SCOPES),
+                         cache_discovery=False)
+
+    def find_folder(self, name: str, parent: str | None = None) -> str | None:
+        q = f"name = '{name}' and mimeType = '{FOLDER}' and trashed = false"
+        if parent:
+            q += f" and '{parent}' in parents"
+        r = self.svc.files().list(q=q, fields="files(id)", supportsAllDrives=True,
+                                  includeItemsFromAllDrives=True).execute()
+        return r["files"][0]["id"] if r["files"] else None
+
+    def ensure_folder(self, name: str, parent: str) -> str:
+        fid = self.find_folder(name, parent)
+        if fid:
+            return fid
+        return self.svc.files().create(body={"name": name, "mimeType": FOLDER, "parents": [parent]},
+                                       fields="id", supportsAllDrives=True).execute()["id"]
+
+    def list_tree(self, folder_id: str) -> list[dict]:
+        """All files under a folder (recursive), with size and video duration."""
+        out, stack = [], [folder_id]
+        while stack:
+            fid = stack.pop()
+            token = None
+            while True:
+                r = self.svc.files().list(
+                    q=f"'{fid}' in parents and trashed = false", pageToken=token, pageSize=1000,
+                    fields="nextPageToken, files(id,name,mimeType,size,videoMediaMetadata(durationMillis))",
+                    supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
+                for f in r["files"]:
+                    if f["mimeType"] == FOLDER:
+                        stack.append(f["id"])
+                    else:
+                        out.append(f)
+                token = r.get("nextPageToken")
+                if not token:
+                    break
+        return out
+
+    def download(self, file_id: str, dest: str) -> str:
+        if os.path.exists(dest):
+            return dest
+        req = self.svc.files().get_media(fileId=file_id, supportsAllDrives=True)
+        with open(dest + ".part", "wb") as fh:
+            dl = MediaIoBaseDownload(fh, req, chunksize=32 * 1024 * 1024)
+            done = False
+            while not done:
+                _, done = dl.next_chunk()
+        os.replace(dest + ".part", dest)
+        return dest
+
+    def read_json(self, folder_id: str, name: str, default):
+        r = self.svc.files().list(q=f"name = '{name}' and '{folder_id}' in parents and trashed = false",
+                                  fields="files(id)", supportsAllDrives=True,
+                                  includeItemsFromAllDrives=True).execute()
+        if not r["files"]:
+            return default
+        data = self.svc.files().get_media(fileId=r["files"][0]["id"]).execute()
+        return json.loads(data)
+
+    def write_json(self, folder_id: str, name: str, obj):
+        body = io.BytesIO(json.dumps(obj, indent=1).encode())
+        media = MediaIoBaseUpload(body, mimetype="application/json", resumable=False)
+        r = self.svc.files().list(q=f"name = '{name}' and '{folder_id}' in parents and trashed = false",
+                                  fields="files(id)", supportsAllDrives=True,
+                                  includeItemsFromAllDrives=True).execute()
+        if r["files"]:
+            self.svc.files().update(fileId=r["files"][0]["id"], media_body=media,
+                                    supportsAllDrives=True).execute()
+        else:
+            self.svc.files().create(body={"name": name, "parents": [folder_id]}, media_body=media,
+                                    supportsAllDrives=True).execute()
+
+
+def send_email(to: str, subject: str, html: str):
+    svc = build("gmail", "v1", credentials=_creds("DFZ_DRIVE_REFRESH_TOKEN", DRIVE_SCOPES), cache_discovery=False)
+    msg = MIMEText(html, "html")
+    msg["to"], msg["subject"] = to, subject
+    svc.users().messages().send(userId="me", body={"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}).execute()
+
+
+# ---------------------------------------------------------------- YouTube
+class YouTube:
+    def __init__(self):
+        self.svc = build("youtube", "v3", credentials=_creds("DFZ_YT_REFRESH_TOKEN", YT_SCOPES),
+                         cache_discovery=False)
+
+    def channel(self) -> dict:
+        r = self.svc.channels().list(part="snippet,contentDetails", mine=True).execute()
+        return r["items"][0]
+
+    def top_titles(self, n: int = 12, scan: int = 150) -> list[str]:
+        """Titles of the channel's most-viewed recent uploads (style examples for Gemini)."""
+        uploads = self.channel()["contentDetails"]["relatedPlaylists"]["uploads"]
+        ids, token = [], None
+        while len(ids) < scan:
+            r = self.svc.playlistItems().list(part="contentDetails", playlistId=uploads,
+                                              maxResults=50, pageToken=token).execute()
+            ids += [i["contentDetails"]["videoId"] for i in r["items"]]
+            token = r.get("nextPageToken")
+            if not token:
+                break
+        vids = []
+        for i in range(0, len(ids), 50):
+            r = self.svc.videos().list(part="snippet,statistics", id=",".join(ids[i:i + 50])).execute()
+            vids += r["items"]
+        vids.sort(key=lambda v: int(v["statistics"].get("viewCount", 0)), reverse=True)
+        return [v["snippet"]["title"] for v in vids[:n]]
+
+    def upload(self, path: str, meta: dict, publish_at_iso: str, category_id: str = "10",
+               ai_disclosure: bool = False) -> str:
+        body = {
+            "snippet": {"title": meta["title"], "description": meta["description"],
+                        "tags": meta["tags"], "categoryId": category_id},
+            "status": {"privacyStatus": "private", "publishAt": publish_at_iso,
+                       "selfDeclaredMadeForKids": False, "containsSyntheticMedia": ai_disclosure},
+        }
+        media = MediaFileUpload(path, chunksize=64 * 1024 * 1024, resumable=True, mimetype="video/mp4")
+        req = self.svc.videos().insert(part="snippet,status", body=body, media_body=media,
+                                       notifySubscribers=True)
+        resp = None
+        while resp is None:
+            _, resp = req.next_chunk()
+        return resp["id"]
+
+    def set_thumbnail(self, video_id: str, jpg: str):
+        self.svc.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(jpg, mimetype="image/jpeg")).execute()
+
+    def add_to_playlist(self, video_id: str, playlist_id: str):
+        self.svc.playlistItems().insert(part="snippet", body={"snippet": {
+            "playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+
+    def views(self, video_ids: list[str]) -> dict[str, int]:
+        out = {}
+        for i in range(0, len(video_ids), 50):
+            r = self.svc.videos().list(part="statistics", id=",".join(video_ids[i:i + 50])).execute()
+            out |= {v["id"]: int(v["statistics"].get("viewCount", 0)) for v in r["items"]}
+        return out
+
+    def ensure_playlist(self, title: str, description: str = "") -> str:
+        """Find a playlist on the channel by title, or create it (public)."""
+        token = None
+        while True:
+            r = self.svc.playlists().list(part="snippet", mine=True, maxResults=50, pageToken=token).execute()
+            for pl in r["items"]:
+                if pl["snippet"]["title"].strip().lower() == title.strip().lower():
+                    return pl["id"]
+            token = r.get("nextPageToken")
+            if not token:
+                break
+        return self.svc.playlists().insert(part="snippet,status", body={
+            "snippet": {"title": title, "description": description},
+            "status": {"privacyStatus": "public"}}).execute()["id"]
+
+    def processing_status(self, video_id: str) -> str:
+        r = self.svc.videos().list(part="processingDetails,status", id=video_id).execute()
+        if not r["items"]:
+            return "missing"
+        return r["items"][0].get("processingDetails", {}).get("processingStatus", "unknown")

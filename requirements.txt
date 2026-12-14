@@ -1,0 +1,10 @@
+librosa>=0.10
+soundfile
+numpy
+opencv-python-headless
+Pillow
+PyYAML
+requests
+google-api-python-client
+google-auth
+google-auth-oauthlib

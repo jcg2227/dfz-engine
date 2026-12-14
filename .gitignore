@@ -1,0 +1,6 @@
+__pycache__/
+out/
+client_secret*.json
+token*.json
+*.mp4
+*.wav
