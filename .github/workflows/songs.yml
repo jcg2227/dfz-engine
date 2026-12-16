@@ -1,0 +1,45 @@
+name: DFZ weekly song
+
+on:
+  schedule:
+    - cron: "11 8 * * 4"   # Thursdays 3:11 AM New York - one new song per week
+  workflow_dispatch:
+
+concurrency:
+  group: dfz-songs
+
+jobs:
+  song:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake libopenblas-dev ffmpeg
+          pip install -r requirements.txt hf
+
+      - name: Get ACE-Step (cached after the first week)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ace
+          key: acestep-cpu-v1
+
+      - name: Build ACE-Step and download models (first week only)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/ServeurpersoCom/acestep.cpp.git ace
+          cd ace && ./buildcpu.sh && ./models.sh --lm 1.7B
+          rm -rf .git ggml/.git
+
+      - name: Make this week's song
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          DFZ_DRIVE_REFRESH_TOKEN: ${{ secrets.DFZ_DRIVE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python -m dfz.songmaker --ace ace --seconds 180
