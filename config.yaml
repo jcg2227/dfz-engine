@@ -102,7 +102,8 @@ notify:
 
 comments:
   enabled: true
-  max_per_day: 50          # new comments first, then the backlog (newest first)
+  days: ["Mon", "Thu"]     # reply twice a week (saves GitHub minutes)
+  max_per_day: 80          # new comments first, then the backlog (newest first)
   backlog_months: 12       # don't answer comments older than this
   max_pages: 40            # how many pages of 100 comments to scan per day
 
