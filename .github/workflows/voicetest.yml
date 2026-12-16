@@ -1,0 +1,63 @@
+name: Voice test (free Kokoro voices)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg
+          pip install "kokoro>=0.9" soundfile
+
+      - name: Read the sample scripts in different voices
+        shell: python
+        run: |
+          import os, time, subprocess, numpy as np, soundfile as sf
+          from kokoro import KPipeline
+
+          MOTIVATION = ("Nobody was coming to save him. At five in the morning, while the city slept, "
+            "Marcus laced up his shoes in the dark. Three years earlier he had lost everything: his job, "
+            "his savings, and the belief that he was meant for more. But every morning he made one promise. "
+            "One more mile. One more page. One more step. Motivation got him out of bed once. "
+            "Discipline got him out of bed a thousand times. And that is the difference. "
+            "Because when motivation fades, discipline takes over.")
+          TRAVEL = ("Number seven. Cuenca, Ecuador. Tucked high in the Andes, this colonial city has spring-like "
+            "weather all year, cobblestone streets, and a cost of living that surprises most Americans. "
+            "A comfortable retired couple can live here on about seventeen hundred dollars a month, rent included. "
+            "Healthcare is modern and affordable, Ecuador uses the U.S. dollar, and its retirement visa "
+            "is one of the easiest in Latin America. The catch? At eight thousand feet, the altitude takes a few weeks to get used to.")
+
+          tests = [
+            ("motivation", "a", "am_michael", MOTIVATION),
+            ("motivation", "a", "am_onyx", MOTIVATION),
+            ("motivation", "a", "am_fenrir", MOTIVATION),
+            ("motivation", "b", "bm_george", MOTIVATION),
+            ("travel", "a", "af_heart", TRAVEL),
+            ("travel", "a", "am_michael", TRAVEL),
+            ("travel", "b", "bf_emma", TRAVEL),
+            ("travel", "a", "am_adam", TRAVEL),
+          ]
+          os.makedirs("out", exist_ok=True)
+          pipes = {}
+          log = []
+          for kind, lang, voice, text in tests:
+              pipe = pipes.setdefault(lang, KPipeline(lang_code=lang))
+              t0 = time.time()
+              audio = np.concatenate([a for _, _, a in pipe(text, voice=voice, speed=0.95)])
+              wav = f"out/{kind}-{voice}.wav"
+              sf.write(wav, audio, 24000)
+              subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-b:a", "160k",
+                              wav.replace(".wav", ".mp3")], check=True)
+              os.remove(wav)
+              line = f"{kind}-{voice}: {len(audio)/24000:.0f}s of speech in {time.time()-t0:.0f}s"
+              print(line); log.append(line)
+          open("out/timings.txt", "w").write("\n".join(log) + "\n")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-samples
+          path: out/
