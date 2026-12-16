@@ -18,6 +18,9 @@ on:
       review_hours:
         description: "Hours before publish (blank = normal 36; use 2 to fill tomorrow)"
         required: false
+      publish_at:
+        description: "One-off extra video TODAY at this New York time, e.g. 19:00 (schedule unchanged)"
+        required: false
       comments_preview:
         description: "Only show the comment replies it would post (posts nothing)"
         type: boolean
@@ -59,4 +62,5 @@ jobs:
           if [ "${{ inputs.check_only }}" = "true" ]; then ARGS="$ARGS --check"; fi
           if [ "${{ inputs.comments_preview }}" = "true" ]; then ARGS="$ARGS --comments-preview"; fi
           if [ -n "${{ inputs.review_hours }}" ]; then ARGS="$ARGS --review-hours ${{ inputs.review_hours }}"; fi
+          if [ -n "${{ inputs.publish_at }}" ]; then ARGS="$ARGS --publish-at ${{ inputs.publish_at }}"; fi
           python -m dfz.main --threads 4 $ARGS
