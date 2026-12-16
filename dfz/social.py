@@ -100,7 +100,10 @@ class Meta:
 
 
 def caption(cfg: dict, meta: dict, theme: str, video_id: str | None) -> str:
-    tags = cfg.get("meta", {}).get("hashtags", {}).get(theme, "#gymmusic #workoutmusic #techno")
+    import re
+    base = cfg.get("meta", {}).get("hashtags", {}).get(theme, "#gymmusic #workoutmusic #techno").split()
+    picked = re.findall(r"#\w+", meta.get("description", "").splitlines()[-1] if meta.get("description") else "")
+    tags = " ".join(list(dict.fromkeys([t.lower() for t in picked + base]))[:9])   # this video's tags first
     link = f"\n\nFull mix on YouTube 👉 youtu.be/{video_id}" if video_id else ""
     return f"{meta['title']}{link}\n\n{cfg['channel']['tagline'].capitalize()}.\n\n{tags}"
 
