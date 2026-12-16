@@ -22,7 +22,7 @@ API = "https://graph.facebook.com"
 class Meta:
     def __init__(self, cfg: dict):
         m = cfg.get("meta", {})
-        self.v = m.get("api_version", "v24.0")
+        self.v = m.get("api_version", "v27.0")
         self.page = str(m.get("page_id") or "")
         self.ig = str(m.get("instagram_id") or "")
         self.token = os.environ.get("META_PAGE_TOKEN", "")

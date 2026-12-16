@@ -121,9 +121,9 @@ shorts:
   seconds: 150             # vertical cut for Instagram Reels + YouTube Shorts (max 180)
 
 meta:                      # Facebook Page + Instagram Reels (filled in during the Meta sign-in)
-  page_id: ""
-  instagram_id: ""
-  api_version: "v24.0"
+  page_id: "1282850701569153"            # Discipline Frequency Zone (Facebook Page)
+  instagram_id: "17841426153593152"       # @disciplinefrequencyzone
+  api_version: "v27.0"
   hashtags:
     lifting: "#gymmusic #gymmotivation #workoutmusic #techno #phonk #discipline"
     running: "#runningmusic #runningmotivation #cardio #techno #workoutmusic"
