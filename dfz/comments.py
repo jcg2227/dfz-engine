@@ -55,6 +55,11 @@ def run(yt, cfg: dict, state: dict, dry_run: bool = False) -> dict:
     cs = state.setdefault("comments", {"handled": [], "recent_replies": []})
     tz = cfg["schedule"]["timezone"]
     today = dt.datetime.now(dt.timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo(tz)).date().isoformat()
+    days = ccfg.get("days")              # e.g. ["Mon", "Thu"]; empty = every day
+    now_local = dt.datetime.now(dt.timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo(tz))
+    if days and now_local.strftime("%a") not in days and not dry_run:
+        print(f"[comments] replies run on {', '.join(days)} only")
+        return {}
     if cs.get("last_day") == today and not dry_run:
         print("[comments] already done today")
         return {}
