@@ -106,6 +106,21 @@ def check_logins(cfg):
         raise RuntimeError(f"Drive login works but the folder '{cfg['drive']['library_folder']}' was not found")
     print(f"[login] Drive OK: found {cfg['drive']['library_folder']}")
     check_youtube_channel(YouTube(), cfg)
+    from .social import Meta
+    import requests
+    mt = Meta(cfg)
+    if mt.token:
+        me = requests.get(f"https://graph.facebook.com/{mt.v}/me", timeout=60,
+                          params={"fields": "id,name", "access_token": mt.token}).json()
+        if me.get("id") != mt.page:
+            raise RuntimeError(f"META_PAGE_TOKEN is not the DFZ Page token: {me.get('error', me)}")
+        ig = requests.get(f"https://graph.facebook.com/{mt.v}/{mt.ig}", timeout=60,
+                          params={"fields": "username", "access_token": mt.token}).json()
+        if "username" not in ig:
+            raise RuntimeError(f"META_PAGE_TOKEN can't reach Instagram: {ig.get('error', ig)}")
+        print(f"[login] Facebook OK: {me['name']} | Instagram OK: @{ig['username']}")
+    else:
+        print("[login] Facebook/Instagram: no META_PAGE_TOKEN secret yet")
     print("[login] all logins OK")
 
 
