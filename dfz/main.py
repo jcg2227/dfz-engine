@@ -318,19 +318,27 @@ def run_safely():
     """Run, and email an alert if anything breaks (so a failure never goes unnoticed)."""
     try:
         main()
-    except Exception:
+    except Exception as e:
         import traceback
         err = traceback.format_exc()
         print(err)
+        hint = ""
+        if type(e).__name__ == "RefreshError":
+            which = ("YouTube (DFZ_YT_REFRESH_TOKEN)" if "youtube" in err.lower()
+                     else "Drive (DFZ_DRIVE_REFRESH_TOKEN)")
+            hint = (f"A Google login is no longer valid: {which}. Redo that sign-in in the "
+                    "OAuth Playground and replace the GitHub secret.")
+            print(f"\n*** {hint} ***\n")
         try:
             cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
             if os.environ.get("DFZ_DRIVE_REFRESH_TOKEN") and cfg["notify"].get("email"):
                 from .google_io import send_email
-                send_email(cfg["notify"]["email"], "DFZ engine: this week's run FAILED",
-                           "<p>The weekly run stopped with an error, so no new videos were scheduled.</p>"
-                           f"<pre>{err[-3000:]}</pre><p>Forward this email to Claude to get it fixed.</p>")
+                send_email(cfg["notify"]["email"], "DFZ engine: today's run FAILED",
+                           "<p>The run stopped with an error, so no new video was scheduled.</p>"
+                           f"<p><b>{hint}</b></p><pre>{err[-3000:]}</pre>"
+                           "<p>Forward this email to Claude to get it fixed.</p>")
         except Exception:
-            pass
+            pass   # if the Drive login itself is broken, GitHub's own failure email still arrives
         raise
 
 
