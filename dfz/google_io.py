@@ -217,8 +217,12 @@ class YouTube:
         self.svc.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(jpg, mimetype="image/jpeg")).execute(num_retries=3)
 
     def add_to_playlist(self, video_id: str, playlist_id: str):
-        self.svc.playlistItems().insert(part="snippet", body={"snippet": {
-            "playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute(num_retries=3)
+        try:
+            self.svc.playlistItems().insert(part="snippet", body={"snippet": {
+                "playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute(num_retries=3)
+        except Exception as e:
+            if "alreadyExists" not in str(e):     # a retried request that already went through
+                raise
 
     def views(self, video_ids: list[str]) -> dict[str, int]:
         out = {}
