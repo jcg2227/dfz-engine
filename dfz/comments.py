@@ -95,10 +95,10 @@ def run(yt, cfg: dict, state: dict, dry_run: bool = False) -> dict:
     titles = yt.video_titles(sorted({t["video"] for t in todo if t["video"]}))
     replied, flagged, skipped = [], [], 0
     recent = cs["recent_replies"][-40:]
-    for i in range(0, len(todo), 25):
+    for i in range(0, len(todo), 10):
         if len(replied) >= limit:
             break
-        batch = todo[i:i + 25]
+        batch = todo[i:i + 10]
         listing = "\n".join(f'- id={c["id"]} | video="{titles.get(c["video"], "")}" | comment="{c["text"]}"'
                             for c in batch)
         out = _gemini(PROMPT.format(channel=cfg["channel"]["name"], recent=recent, comments=listing),

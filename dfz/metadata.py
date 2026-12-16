@@ -145,10 +145,10 @@ def _gemini(prompt: str, model: str) -> dict | None:
     if not key:
         return None
     last, errors = None, []
-    for m in dict.fromkeys([model, "gemini-flash-latest", "gemini-flash-lite-latest"]):
+    for m in dict.fromkeys([model, "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"]):
         for attempt in range(4):              # busy servers (429/500/503) usually clear in a minute
             try:
-                r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=120, json={
+                r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=300, json={
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
                 })
