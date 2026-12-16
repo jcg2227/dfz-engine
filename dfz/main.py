@@ -120,9 +120,12 @@ def main():
     ap.add_argument("--out", default="out")
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--check", action="store_true", help="only test the Google logins, then stop")
+    ap.add_argument("--review-hours", type=float, help="override the review window (e.g. 2 to fill tomorrow's slot)")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
+    if args.review_hours is not None:
+        cfg["schedule"]["review_hours"] = args.review_hours
     if args.check:
         check_logins(cfg)
         return

@@ -12,6 +12,9 @@ on:
         description: "Test only: render but don't upload"
         type: boolean
         default: false
+      review_hours:
+        description: "Hours before publish (blank = normal 36; use 2 to fill tomorrow)"
+        required: false
       check_only:
         description: "Only test the Google logins (takes ~1 minute)"
         type: boolean
@@ -46,4 +49,5 @@ jobs:
           if [ -n "${{ inputs.count }}" ]; then ARGS="$ARGS --count ${{ inputs.count }}"; fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
           if [ "${{ inputs.check_only }}" = "true" ]; then ARGS="$ARGS --check"; fi
+          if [ -n "${{ inputs.review_hours }}" ]; then ARGS="$ARGS --review-hours ${{ inputs.review_hours }}"; fi
           python -m dfz.main --threads 4 $ARGS
