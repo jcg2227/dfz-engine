@@ -18,7 +18,8 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload, MediaIoBaseUpload
 
 DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/gmail.send"]
-YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
+YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube",
+             "https://www.googleapis.com/auth/youtube.force-ssl"]   # force-ssl = reply to comments
 FOLDER = "application/vnd.google-apps.folder"
 
 
@@ -142,6 +143,29 @@ class YouTube:
     def channel(self) -> dict:
         r = self.svc.channels().list(part="snippet,contentDetails", mine=True).execute(num_retries=3)
         return r["items"][0]
+
+    def comment_threads(self, channel_id: str, page_token: str | None = None) -> dict:
+        """One page (up to 100) of comment threads on all the channel's videos, newest first."""
+        return self.svc.commentThreads().list(
+            part="snippet,replies", allThreadsRelatedToChannelId=channel_id, maxResults=100,
+            order="time", textFormat="plainText", pageToken=page_token).execute(num_retries=3)
+
+    def thread_replies(self, parent_id: str) -> list[dict]:
+        r = self.svc.comments().list(part="snippet", parentId=parent_id, maxResults=100,
+                                     textFormat="plainText").execute(num_retries=3)
+        return r.get("items", [])
+
+    def reply(self, parent_id: str, text: str) -> str:
+        r = self.svc.comments().insert(part="snippet", body={
+            "snippet": {"parentId": parent_id, "textOriginal": text}}).execute(num_retries=2)
+        return r["id"]
+
+    def video_titles(self, ids: list[str]) -> dict[str, str]:
+        out = {}
+        for i in range(0, len(ids), 50):
+            r = self.svc.videos().list(part="snippet", id=",".join(ids[i:i + 50])).execute(num_retries=3)
+            out |= {v["id"]: v["snippet"]["title"] for v in r.get("items", [])}
+        return out
 
     def top_titles(self, n: int = 12, scan: int = 150) -> list[str]:
         """Titles of the channel's most-viewed recent uploads (style examples for Gemini)."""

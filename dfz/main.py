@@ -120,6 +120,7 @@ def main():
     ap.add_argument("--out", default="out")
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--check", action="store_true", help="only test the Google logins, then stop")
+    ap.add_argument("--comments-preview", action="store_true", help="show the replies it would post, post nothing")
     ap.add_argument("--review-hours", type=float, help="override the review window (e.g. 2 to fill tomorrow's slot)")
     args = ap.parse_args()
 
@@ -128,6 +129,13 @@ def main():
         cfg["schedule"]["review_hours"] = args.review_hours
     if args.check:
         check_logins(cfg)
+        return
+    if args.comments_preview:
+        from .google_io import YouTube
+        from . import comments
+        yt = YouTube()
+        check_youtube_channel(yt, cfg)
+        comments.run(yt, cfg, {}, dry_run=True)
         return
     sch = cfg["schedule"]
     # Default: make videos only for empty publish slots in the next few days,
@@ -175,6 +183,18 @@ def main():
             if "invalid_grant" in str(e):
                 raise RuntimeError("YouTube login invalid_grant (DFZ_YT_REFRESH_TOKEN)") from e
             print(f"[youtube] could not read top titles: {e}")
+        # Daily comment replies (never allowed to stop the video work)
+        try:
+            from . import comments
+            cres = comments.run(yt, cfg, state)
+            if drive:
+                drive.write_json(eng_id, "state.json", state)
+            note = comments.email_html(cres)
+            if note and drive and cfg["notify"].get("email"):
+                from .google_io import send_email
+                send_email(cfg["notify"]["email"], f"DFZ: {len(cres['flagged'])} comments need you", note)
+        except Exception as e:
+            print(f"[comments] skipped today: {e}")
 
     # ---------------- analyze any new tracks (once per track, cached in state)
     tracks: list[TrackInfo] = []

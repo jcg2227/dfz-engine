@@ -17,6 +17,10 @@ on:
       review_hours:
         description: "Hours before publish (blank = normal 36; use 2 to fill tomorrow)"
         required: false
+      comments_preview:
+        description: "Only show the comment replies it would post (posts nothing)"
+        type: boolean
+        default: false
       check_only:
         description: "Only test the Google logins (takes ~1 minute)"
         type: boolean
@@ -51,5 +55,6 @@ jobs:
           if [ -n "${{ inputs.count }}" ]; then ARGS="$ARGS --count ${{ inputs.count }}"; fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
           if [ "${{ inputs.check_only }}" = "true" ]; then ARGS="$ARGS --check"; fi
+          if [ "${{ inputs.comments_preview }}" = "true" ]; then ARGS="$ARGS --comments-preview"; fi
           if [ -n "${{ inputs.review_hours }}" ]; then ARGS="$ARGS --review-hours ${{ inputs.review_hours }}"; fi
           python -m dfz.main --threads 4 $ARGS
