@@ -1,0 +1,60 @@
+name: Music test (free AI songs)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake libopenblas-dev && pip install hf
+
+      - name: Build ACE-Step (CPU)
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/ServeurpersoCom/acestep.cpp.git ace
+          cd ace && ./buildcpu.sh
+          nproc; free -h
+
+      - name: Download models
+        run: cd ace && ./models.sh --lm 1.7B && ls -la models
+
+      - name: Make test songs
+        run: |
+          cd ace
+          make_song () {
+            name=$1; caption=$2; secs=$3
+            cat > /tmp/$name.json <<EOF
+          {
+            "lm_model": "acestep-5Hz-lm-1.7B-Q8_0.gguf",
+            "synth_model": "acestep-v15-turbo-Q8_0.gguf",
+            "caption": "$caption",
+            "lyrics": "[Instrumental]",
+            "duration": $secs,
+            "inference_steps": 8,
+            "guidance_scale": 1.0,
+            "shift": 3.0,
+            "output_format": "mp3"
+          }
+          EOF
+            t0=$(date +%s)
+            ./build/ace-lm --models models --request /tmp/$name.json
+            t1=$(date +%s)
+            ./build/ace-synth --models models --request /tmp/${name}0.json
+            t2=$(date +%s)
+            echo "$name: ${secs}s song | writing $((t1-t0))s | audio $((t2-t1))s | total $((t2-t0))s" | tee -a /tmp/timings.txt
+            mkdir -p /tmp/out && cp /tmp/${name}00.mp3 /tmp/out/$name.mp3
+          }
+          make_song jazz "Smooth late night jazz, warm piano, upright walking bass, brushed drums, soft tenor saxophone, relaxed lounge mood" 120
+          make_song study "Calm lofi study beat, mellow Rhodes piano, soft vinyl crackle, gentle boom bap drums, warm and focused" 120
+          make_song dfz "Dark driving techno for heavy gym workout, pounding four on the floor kick, aggressive distorted bass, 135 BPM, intense and relentless" 120
+          cat /tmp/timings.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-songs
+          path: |
+            /tmp/out/*.mp3
+            /tmp/timings.txt
