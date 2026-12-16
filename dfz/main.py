@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from . import metadata, thumbnail
+from . import metadata, shorts, social, thumbnail
 from .music import TrackInfo, analyze, clean_title
 from .planner import Clip, make_plan
 from .render import render
@@ -195,6 +195,18 @@ def main():
                 send_email(cfg["notify"]["email"], f"DFZ: {len(cres['flagged'])} comments need you", note)
         except Exception as e:
             print(f"[comments] skipped today: {e}")
+        # Facebook + Instagram Reels for videos that are public now
+        if drive:
+            try:
+                probs = social.run(cfg, state, drive, eng_id)
+                drive.write_json(eng_id, "state.json", state)
+                if probs and cfg["notify"].get("email"):
+                    from .google_io import send_email
+                    send_email(cfg["notify"]["email"], "DFZ: a Reel could not be posted",
+                               "<p>These Reels failed 6 times and were dropped:</p><ul>"
+                               + "".join(f"<li>{p}</li>" for p in probs) + "</ul>")
+            except Exception as e:
+                print(f"[social] skipped this run: {e}")
 
     # ---------------- analyze any new tracks (once per track, cached in state)
     tracks: list[TrackInfo] = []
@@ -377,6 +389,45 @@ def main():
                     yt.add_to_playlist(vid, pl)
                 except Exception as e:
                     print(f"[youtube] playlist step skipped: {e}")
+            # Vertical clip: YouTube Short (goes public with the video) + queued Facebook/Instagram Reels
+            try:
+                clip = shorts.make(base + ".mp4", plan, cfg, base + "_short.mp4", ROOT,
+                                   length=float(cfg.get("shorts", {}).get("seconds", 150)))
+                label = meta.get("lead") or (cfg["themes"][theme]["label"].title() + " Music")
+                publish_iso = when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+                try:
+                    entry["short_id"] = yt.upload(clip, {
+                        "title": f"{label} 🔥 #Shorts"[:100],
+                        "description": f"Full {plan.minutes}-min mix 👉 https://youtu.be/{vid}\n\n"
+                                       f"{cfg['channel']['tagline'].capitalize()}.\n#Shorts #gymmusic #workoutmusic",
+                        "tags": meta["tags"][:10]}, publish_iso, cfg["youtube"]["category_id"],
+                        cfg["youtube"]["ai_disclosure"], notify=False)
+                    print(f"[short] YouTube Short {entry['short_id']} goes public with the video")
+                except Exception as e:
+                    print(f"[short] YouTube Short skipped: {e}")
+                mt = social.Meta(cfg)
+                if drive and mt.ready and mt.ig:
+                    sfold = drive.ensure_folder("shorts", eng_id)
+                    state.setdefault("social_queue", []).append({
+                        "file_id": drive.upload_file(clip, sfold), "title": meta["title"],
+                        "platforms": ["instagram"], "caption": social.caption(cfg, meta, theme, vid),
+                        "post_after": (when + dt.timedelta(minutes=10)).astimezone(dt.timezone.utc).isoformat()})
+                    print("[social] Instagram Reel queued for when the video is public")
+                os.remove(clip)
+            except Exception as e:
+                print(f"[short] skipped: {e}")
+            # Facebook Page: the same full video, scheduled for the same time (no extra render)
+            mt = social.Meta(cfg)
+            if mt.ready and mt.page:
+                try:
+                    entry["facebook_id"] = mt.facebook_video(
+                        base + ".mp4", meta["title"], meta["description"], when)
+                    print(f"[facebook] full video scheduled on the Page for {when:%a %I:%M %p}")
+                except Exception as e:
+                    entry["warning"] = (entry.get("warning", "") + f" Facebook upload failed: {e}").strip()
+                    print(f"[facebook] {e}")
+            if not args.local:
+                drive.write_json(eng_id, "state.json", state)
             # Remove the big render once YouTube has it (it already confirmed the upload).
             os.remove(base + ".mp4")
             print(f"[youtube] uploaded {vid}, goes public {when:%a %b %d %I:%M %p}")

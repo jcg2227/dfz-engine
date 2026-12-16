@@ -5,6 +5,7 @@ on:
     - cron: "17 7 * * *"     # 2:17 AM New York
     - cron: "43 11 * * *"    # 6:43 AM New York  - does nothing if the slot is already filled
     - cron: "29 16 * * *"    # 11:29 AM New York - does nothing if the slot is already filled
+    - cron: "37 22 * * *"     # 5:37 PM New York - posts the Reels right after the video goes public
   workflow_dispatch:          # "Run workflow" button for manual runs
     inputs:
       count:
@@ -50,6 +51,7 @@ jobs:
           DFZ_DRIVE_REFRESH_TOKEN: ${{ secrets.DFZ_DRIVE_REFRESH_TOKEN }}
           DFZ_YT_REFRESH_TOKEN: ${{ secrets.DFZ_YT_REFRESH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
         run: |
           ARGS=""
           if [ -n "${{ inputs.count }}" ]; then ARGS="$ARGS --count ${{ inputs.count }}"; fi

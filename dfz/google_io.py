@@ -110,6 +110,18 @@ class Drive:
         data = self.svc.files().get_media(fileId=r["files"][0]["id"]).execute(num_retries=3)
         return json.loads(data)
 
+    def upload_file(self, path: str, folder_id: str, mimetype: str = "video/mp4") -> str:
+        media = MediaFileUpload(path, mimetype=mimetype, resumable=True, chunksize=32 * 1024 * 1024)
+        req = self.svc.files().create(body={"name": os.path.basename(path), "parents": [folder_id]},
+                                      media_body=media, fields="id", supportsAllDrives=True)
+        resp = None
+        while resp is None:
+            _, resp = req.next_chunk(num_retries=5)
+        return resp["id"]
+
+    def delete(self, file_id: str):
+        self.svc.files().delete(fileId=file_id, supportsAllDrives=True).execute(num_retries=3)
+
     def write_json(self, folder_id: str, name: str, obj):
         body = io.BytesIO(json.dumps(obj, indent=1).encode())
         media = MediaIoBaseUpload(body, mimetype="application/json", resumable=False)
@@ -186,7 +198,7 @@ class YouTube:
         return [v["snippet"]["title"] for v in vids[:n]]
 
     def upload(self, path: str, meta: dict, publish_at_iso: str, category_id: str = "10",
-               ai_disclosure: bool = False) -> str:
+               ai_disclosure: bool = False, notify: bool = True) -> str:
         body = {
             "snippet": {"title": meta["title"], "description": meta["description"],
                         "tags": meta["tags"], "categoryId": category_id},
@@ -195,7 +207,7 @@ class YouTube:
         }
         media = MediaFileUpload(path, chunksize=64 * 1024 * 1024, resumable=True, mimetype="video/mp4")
         req = self.svc.videos().insert(part="snippet,status", body=body, media_body=media,
-                                       notifySubscribers=True)
+                                       notifySubscribers=notify)
         resp = None
         while resp is None:
             _, resp = req.next_chunk(num_retries=5)
