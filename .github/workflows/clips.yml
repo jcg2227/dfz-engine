@@ -2,7 +2,7 @@ name: DFZ monthly clips
 
 on:
   schedule:
-    - cron: "23 9 3 * *"    # 3rd of every month, 4:23 AM New York
+    - cron: "27 9 3 * *"    # 3rd of every month, 4:27 AM New York
   workflow_dispatch:
 
 concurrency:
