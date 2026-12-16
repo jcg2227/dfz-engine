@@ -80,6 +80,35 @@ class LocalLibrary:
         json.dump(st, open(self.state_path, "w"), indent=1)
 
 
+def check_youtube_channel(yt, cfg):
+    """Refuse to upload anywhere but this channel (e.g. never to BookingGecko)."""
+    try:
+        title = yt.channel()["snippet"]["title"]
+    except Exception as e:
+        if "invalid_grant" in str(e):
+            raise RuntimeError("YouTube login invalid_grant (DFZ_YT_REFRESH_TOKEN)") from e
+        raise
+    want = cfg["channel"]["name"]
+    if title.strip().lower() != want.strip().lower():
+        raise RuntimeError(f"YouTube login points at the channel '{title}', not '{want}'. "
+                           "Redo the YouTube sign-in and pick the right channel.")
+    print(f"[login] YouTube OK: {title}")
+    return title
+
+
+def check_logins(cfg):
+    from .google_io import Drive, YouTube
+    try:
+        lib = Drive().find_folder(cfg["drive"]["library_folder"])
+    except Exception as e:
+        raise RuntimeError(f"Drive login failed invalid_grant (DFZ_DRIVE_REFRESH_TOKEN): {e}") from e
+    if not lib:
+        raise RuntimeError(f"Drive login works but the folder '{cfg['drive']['library_folder']}' was not found")
+    print(f"[login] Drive OK: found {cfg['drive']['library_folder']}")
+    check_youtube_channel(YouTube(), cfg)
+    print("[login] all logins OK")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--local", help="local library folder instead of Google Drive")
@@ -90,9 +119,13 @@ def main():
     ap.add_argument("--max-seconds", type=float, help="cap length (for quick tests)")
     ap.add_argument("--out", default="out")
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 2)
+    ap.add_argument("--check", action="store_true", help="only test the Google logins, then stop")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
+    if args.check:
+        check_logins(cfg)
+        return
     sch = cfg["schedule"]
     # Default: make videos only for empty publish slots in the next few days,
     # at most `max_per_run` per run (keeps each GitHub run well under its time limit).
@@ -132,6 +165,7 @@ def main():
     if not args.dry_run:
         from .google_io import YouTube
         yt = YouTube()
+        check_youtube_channel(yt, cfg)
         try:
             example_titles = yt.top_titles()
         except Exception as e:

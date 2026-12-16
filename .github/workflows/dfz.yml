@@ -12,6 +12,10 @@ on:
         description: "Test only: render but don't upload"
         type: boolean
         default: false
+      check_only:
+        description: "Only test the Google logins (takes ~1 minute)"
+        type: boolean
+        default: false
 
 concurrency:
   group: dfz-engine           # never two runs at once
@@ -41,4 +45,5 @@ jobs:
           ARGS=""
           if [ -n "${{ inputs.count }}" ]; then ARGS="$ARGS --count ${{ inputs.count }}"; fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "${{ inputs.check_only }}" = "true" ]; then ARGS="$ARGS --check"; fi
           python -m dfz.main --threads 4 $ARGS
