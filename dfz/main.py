@@ -127,6 +127,18 @@ def main():
         ext = os.path.splitext(f["name"])[1]
         return drive.download(f["id"], os.path.join(work, folder, f["id"] + ext))
 
+    # ---------------- check the YouTube login first (fail fast, before the long work)
+    example_titles = []
+    if not args.dry_run:
+        from .google_io import YouTube
+        yt = YouTube()
+        try:
+            example_titles = yt.top_titles()
+        except Exception as e:
+            if "invalid_grant" in str(e):
+                raise RuntimeError("YouTube login invalid_grant (DFZ_YT_REFRESH_TOKEN)") from e
+            print(f"[youtube] could not read top titles: {e}")
+
     # ---------------- analyze any new tracks (once per track, cached in state)
     tracks: list[TrackInfo] = []
     for f in track_files:
@@ -140,20 +152,17 @@ def main():
             if "local" not in f:
                 os.remove(p)  # free disk; re-downloaded only if used
             print(f"[music] analyzed {ti.title}: {ti.bpm} BPM, energy {ti.energy}")
+            newly = state.setdefault("_new", 0) + 1; state["_new"] = newly
+            if drive and newly % 15 == 0:
+                drive.write_json(eng_id, "state.json", {k: v for k, v in state.items() if k != "_new"})
         tracks.append(TrackInfo(**(info | {"path": f["id"]})))
+    if state.pop("_new", 0) and drive:
+        drive.write_json(eng_id, "state.json", state)
     if not tracks or not clip_files:
         raise RuntimeError(f"Library looks empty: {len(tracks)} tracks, {len(clip_files)} clips found. "
                            "Check the DFZ Library/music and DFZ Library/clips folders.")
     by_id = {f["id"]: f for f in track_files}
 
-    example_titles = []
-    if not args.dry_run:
-        from .google_io import YouTube
-        yt = YouTube()
-        try:
-            example_titles = yt.top_titles()
-        except Exception as e:
-            print(f"[youtube] could not read top titles: {e}")
 
     hist = state["history"]
     # Learning: record 7-day views for videos old enough, to steer future titles.

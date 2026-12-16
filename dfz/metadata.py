@@ -134,19 +134,27 @@ Return JSON only:
 
 
 def _gemini(prompt: str, model: str) -> dict | None:
+    """Ask Gemini for JSON. If a model name is retired (404), fall back to Google's
+    always-current 'latest' aliases so titles keep working without code changes."""
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    try:
-        r = requests.post(GEMINI_URL.format(model=model), params={"key": key}, timeout=90, json={
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
-        })
-        r.raise_for_status()
-        return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-    except Exception as e:  # never block a video on the title writer
-        print(f"[metadata] Gemini failed, using built-in formula: {e}")
-        return None
+    last = None
+    for m in dict.fromkeys([model, "gemini-flash-latest", "gemini-flash-lite-latest"]):
+        try:
+            r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=90, json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
+            })
+            if r.status_code == 404:
+                last = f"{m}: 404 not found"
+                continue
+            r.raise_for_status()
+            return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+        except Exception as e:  # never block a video on the title writer
+            last = f"{m}: {e}".replace(key, "***")
+    print(f"[metadata] Gemini failed, using built-in formula: {last}")
+    return None
 
 
 def lead_phrase(title: str, primaries: list[str]) -> str | None:
