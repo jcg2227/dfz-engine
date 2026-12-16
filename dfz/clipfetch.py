@@ -1,11 +1,11 @@
-"""Monthly clip bot: fresh free workout footage from Pexels into the DFZ library.
+"""Monthly clip bot: fresh free workout footage (Pixabay, or Pexels) into the DFZ library.
 
 - searches Pexels for footage in the DFZ style (gym, running, boxing, night city...)
 - keeps landscape, HD (1280+ wide), 5-30 s clips
 - skips anything already in the library: by Pexels video ID (in file names) and by a
   picture fingerprint, so renamed copies of the same clip are caught too
-- saves to "DFZ Library/clips/Pexels"; past `max_in_folder`, the oldest bot clips go
-Needs the PEXELS_API_KEY GitHub secret; without it, it does nothing.
+- saves to "DFZ Library/clips/Stock"; past `max_in_folder`, the oldest bot clips go
+Needs the PIXABAY_API_KEY (or PEXELS_API_KEY) GitHub secret; without one, it does nothing.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import random
 import re
 import subprocess
 import tempfile
+import time
 
 import numpy as np
 import requests
@@ -23,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VIDEO = (".mp4", ".mov", ".m4v", ".webm")
 
 API = "https://api.pexels.com/videos/search"
+PIXABAY = "https://pixabay.com/api/videos/"
 
 
 def fingerprint(path: str) -> int | None:
@@ -44,8 +46,9 @@ def similar(a: int, b: int) -> bool:
 
 def main():
     key = os.environ.get("PEXELS_API_KEY")
-    if not key:
-        print("[clips] no PEXELS_API_KEY secret yet - nothing to do")
+    pkey = os.environ.get("PIXABAY_API_KEY")
+    if not key and not pkey:
+        print("[clips] no PIXABAY_API_KEY / PEXELS_API_KEY secret yet - nothing to do")
         return
     cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
     bc = cfg["clips_bot"]
@@ -54,7 +57,7 @@ def main():
     lib_id = drive.find_folder(cfg["drive"]["library_folder"])
     eng_id = drive.ensure_folder(cfg["drive"]["engine_folder"], lib_id)
     clips_id = drive.find_folder("clips", lib_id)
-    pex_id = drive.ensure_folder("Pexels", clips_id)
+    pex_id = drive.ensure_folder("Stock", clips_id)
     st = drive.read_json(eng_id, "pexels.json", {"ids": [], "hashes": {}, "added": []})
     work = tempfile.mkdtemp(prefix="clips_")
 
@@ -74,43 +77,60 @@ def main():
     print(f"[clips] library: {len(lib)} clips, {len(ids)} known Pexels IDs")
     drive.write_json(eng_id, "pexels.json", st | {"ids": sorted(ids)})
 
-    # 2) fetch new clips
+    # 2) fetch new clips (Pixabay; Pexels too if a key exists)
     rng = random.Random()
     searches = list(bc["searches"])
     rng.shuffle(searches)
+    pb_ids = set(st.setdefault("pixabay_ids", []))
     added = 0
+
+    def candidates(q):
+        """Yield (source, id, user, duration, mp4_url) for one search."""
+        if pkey:
+            r = requests.get(PIXABAY, timeout=60, params={
+                "key": pkey, "q": q, "video_type": "film", "safesearch": "true",
+                "per_page": 50, "page": rng.randint(1, 3)})
+            if r.status_code == 200:
+                for v in r.json().get("hits", []):
+                    f = v["videos"].get("medium") or {}
+                    if f.get("url") and (f.get("width") or 0) >= 1280:
+                        yield "pixabay", v["id"], v.get("user", "pixabay"), v.get("duration", 0), f["url"]
+            else:
+                print(f"[clips] Pixabay search '{q}' failed: {r.status_code}")
+        if key:
+            r = requests.get(API, headers={"Authorization": key}, timeout=60, params={
+                "query": q, "orientation": "landscape", "size": "medium", "per_page": 40,
+                "page": rng.randint(1, 3)})
+            if r.status_code == 200:
+                for v in r.json().get("videos", []):
+                    files = [f for f in v.get("video_files", []) if f.get("file_type") == "video/mp4"
+                             and 1280 <= (f.get("width") or 0) <= 1920]
+                    if files:
+                        best = max(files, key=lambda f: f["width"])
+                        yield "pexels", v["id"], (v.get("user") or {}).get("name", "pexels"), v.get("duration", 0), best["link"]
+
     for q in searches:
         if added >= bc["per_month"]:
             break
-        r = requests.get(API, headers={"Authorization": key}, timeout=60, params={
-            "query": q, "orientation": "landscape", "size": "medium", "per_page": 40,
-            "page": rng.randint(1, 3)})
-        if r.status_code != 200:
-            print(f"[clips] search '{q}' failed: {r.status_code}")
-            continue
-        for v in r.json().get("videos", []):
+        for src, vid, user, dur, url in candidates(q):
             if added >= bc["per_month"]:
                 break
-            if v["id"] in ids or not (bc["min_seconds"] <= v.get("duration", 0) <= bc["max_seconds"]):
+            seen = pb_ids if src == "pixabay" else ids
+            if vid in seen or not (bc["min_seconds"] <= dur <= bc["max_seconds"]):
                 continue
-            files = [f for f in v.get("video_files", []) if f.get("file_type") == "video/mp4"
-                     and (f.get("width") or 0) >= 1280 and (f.get("width") or 0) <= 1920]
-            if not files:
-                continue
-            best = max(files, key=lambda f: f["width"])
-            p = os.path.join(work, f"{v['id']}.mp4")
-            with requests.get(best["link"], stream=True, timeout=300) as d:
+            p = os.path.join(work, f"{src}-{vid}.mp4")
+            with requests.get(url, stream=True, timeout=300) as d:
                 d.raise_for_status()
                 with open(p, "wb") as out:
                     for chunk in d.iter_content(1 << 20):
                         out.write(chunk)
-            ids.add(v["id"])
+            seen.add(vid)
             h = fingerprint(p)
             if h is None or any(similar(h, x) for x in hashes):
                 os.remove(p)
                 continue
-            who = re.sub(r"[^a-z0-9]+", "-", (v.get("user", {}).get("name") or "pexels").lower()).strip("-")
-            name = os.path.join(work, f"pexels-{who}-{v['id']}.mp4")
+            who = re.sub(r"[^a-z0-9]+", "-", str(user).lower()).strip("-") or src
+            name = os.path.join(work, f"{src}-{who}-{vid}.mp4")
             os.replace(p, name)
             fid = drive.upload_file(name, pex_id)
             os.remove(name)
@@ -118,7 +138,8 @@ def main():
             st["hashes"][fid] = format(h, "x")
             st["added"].append(fid)
             added += 1
-            print(f"[clips] + {os.path.basename(name)} ({v['duration']}s, '{q}')")
+            print(f"[clips] + {os.path.basename(name)} ({dur}s, '{q}')")
+        time.sleep(1)   # gentle on the free APIs
 
     # 3) keep the bot folder from growing forever
     while len(st["added"]) > bc["max_in_folder"]:
@@ -129,6 +150,7 @@ def main():
             pass
         st["hashes"].pop(old, None)
     st["ids"] = sorted(ids)
+    st["pixabay_ids"] = sorted(pb_ids)
     drive.write_json(eng_id, "pexels.json", st)
     print(f"[clips] added {added} new clips")
 

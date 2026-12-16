@@ -107,7 +107,7 @@ comments:
   backlog_months: 12       # don't answer comments older than this
   max_pages: 40            # how many pages of 100 comments to scan per day
 
-clips_bot:                 # monthly free Pexels clips (needs the PEXELS_API_KEY secret)
+clips_bot:                 # monthly free stock clips (needs the PIXABAY_API_KEY or PEXELS_API_KEY secret)
   per_month: 25
   max_in_folder: 200       # oldest bot clips are removed past this
   min_seconds: 5
@@ -135,7 +135,7 @@ gemini:
 
 # Titles & descriptions (discovery)
 seo:
-  footage_credit: "🎥 Footage: Pexels.com"
+  footage_credit: "🎥 Footage: Pexels & Pixabay"
   # Your proven top titles (from the channel page; endings approximate). Gemini studies these;
   # once connected, the engine also pulls your current most-viewed titles live.
   proven_titles:

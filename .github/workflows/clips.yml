@@ -19,10 +19,11 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: sudo apt-get update && sudo apt-get install -y ffmpeg && pip install -r requirements.txt
-      - name: Add new Pexels clips
+      - name: Add new stock clips
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           DFZ_DRIVE_REFRESH_TOKEN: ${{ secrets.DFZ_DRIVE_REFRESH_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: python -m dfz.clipfetch
