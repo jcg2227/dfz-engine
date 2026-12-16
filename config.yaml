@@ -79,7 +79,7 @@ schedule:
     Sun: 45
   publish_time: "17:00"
   timezone: "America/New_York"
-  review_hours: 36          # earliest a new video can go public after it's made
+  review_hours: 3          # earliest a new video can go public after it's made
   fill_ahead_days: 4        # the daily run fills empty slots up to this many days ahead
   max_per_run: 1            # videos per daily run (keeps each run short)
   theme_rotation: ["lifting", "running", "hiit", "lifting", "focus", "running"]

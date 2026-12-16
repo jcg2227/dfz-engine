@@ -2,7 +2,8 @@ name: DFZ Engine
 
 on:
   schedule:
-    - cron: "0 7 * * *"      # every day 07:00 UTC (2-3 AM New York)
+    - cron: "0 7 * * *"      # every day 07:00 UTC (2 AM New York)
+    - cron: "0 13 * * *"     # automatic retry 13:00 UTC (8 AM New York); does nothing if the 2 AM run worked
   workflow_dispatch:          # "Run workflow" button for manual runs
     inputs:
       count:
