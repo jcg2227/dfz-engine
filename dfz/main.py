@@ -217,6 +217,20 @@ def main():
                 print(f"[learn] skipped: {e}")
     slots = publish_slots(cfg, count, [h.get("publish_at", "") for h in hist])
     if not args.count and not args.dry_run:
+        # Space the work out: at most one new video per day (New York time).
+        # The later daily tries only act if the earlier one failed.
+        today = dt.datetime.now(ZoneInfo(sch["timezone"])).date()
+        def made_day(h):
+            try:
+                made = dt.datetime.strptime(h["made"], "%Y%m%d_%H%M%S").replace(tzinfo=dt.timezone.utc)
+                return made.astimezone(ZoneInfo(sch["timezone"])).date()
+            except Exception:
+                return None
+        if any(h.get("video_id") and made_day(h) == today for h in hist):
+            print("[schedule] a video was already made today — the next one waits for tomorrow")
+            if not args.local:
+                drive.write_json(eng_id, "state.json", state)
+            return
         horizon = dt.datetime.now(ZoneInfo(sch["timezone"])) + dt.timedelta(days=sch.get("fill_ahead_days", 4))
         slots = [s for s in slots if s[0] <= horizon]
         if not slots:
