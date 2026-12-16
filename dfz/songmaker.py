@@ -40,8 +40,29 @@ Return JSON: {{"title": "...", "caption": "..."}}
 - title: 1 to 3 powerful words, like a gym anthem (e.g. "Iron Oath", "No Retreat", "Cold Discipline").
   No numbers, no "DFZ", no quotes.
 - caption: one line, 15-35 words, describing the music for an AI music generator: genre, instruments,
-  energy, mood, tempo "{bpm} BPM", "instrumental". No artist names.
+  energy, mood, tempo "{bpm} BPM", "instrumental". It MUST say the beat is continuous and driving
+  from start to finish, with no breaks, no breakdowns, no silence. No artist names.
 """
+
+
+def check_song(mp3: str, seconds: int) -> str | None:
+    """Reject songs that are too short, too quiet, or where the beat drops out."""
+    dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                         "-of", "csv=p=0", mp3]))
+    if dur < seconds * 0.8:
+        return f"too short ({dur:.0f}s)"
+    vol = subprocess.run(["ffmpeg", "-i", mp3, "-af", "volumedetect", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    mean = float(re.search(r"mean_volume: (-?[\d.]+)", vol).group(1))
+    if mean < -40:
+        return f"too quiet ({mean} dB)"
+    # Gaps: the low end (kick + bass) going quiet for over a second, away from intro/outro
+    sil = subprocess.run(["ffmpeg", "-i", mp3, "-af", "lowpass=f=150,silencedetect=noise=-38dB:d=1.0",
+                          "-f", "null", "-"], capture_output=True, text=True).stderr
+    for start in re.findall(r"silence_start: ([\d.]+)", sil):
+        if 8 < float(start) < dur - 10:
+            return f"beat drops out at {float(start):.0f}s"
+    return None
 
 
 def main():
@@ -72,6 +93,7 @@ def main():
         title = rng.choice(["Iron", "Steel", "Cold", "Silent", "Night", "Last", "Inner", "Hard"]) + " " + \
                 rng.choice(["Oath", "Pressure", "Grind", "Resolve", "Engine", "Frequency", "Discipline", "March"])
     caption = out.get("caption") or f"{sound}, {bpm} BPM, instrumental, workout music"
+    caption += ", continuous driving beat from start to finish, no breakdowns, no silence"
     print(f"[song] {title} | {theme} | {bpm} BPM | {caption}")
 
     req = {
@@ -82,21 +104,22 @@ def main():
         "output_format": "mp3",
     }
     os.makedirs("/tmp/song", exist_ok=True)
-    json.dump(req, open("/tmp/song/req.json", "w"))
-    t0 = time.time()
-    subprocess.run([f"{args.ace}/build/ace-lm", "--models", f"{args.ace}/models", "--request", "/tmp/song/req.json"], check=True)
-    subprocess.run([f"{args.ace}/build/ace-synth", "--models", f"{args.ace}/models", "--request", "/tmp/song/req0.json"], check=True)
-    mp3 = "/tmp/song/req00.mp3"
-    print(f"[song] made in {(time.time() - t0) / 60:.0f} min")
-
-    # Basic quality gate: right length and not silent
-    dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                         "-of", "csv=p=0", mp3]))
-    vol = subprocess.run(["ffmpeg", "-i", mp3, "-af", "volumedetect", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
-    mean = float(re.search(r"mean_volume: (-?[\d.]+)", vol).group(1))
-    if dur < args.seconds * 0.8 or mean < -40:
-        raise RuntimeError(f"song failed the quality check (length {dur:.0f}s, loudness {mean} dB)")
+    mp3 = None
+    for attempt in (1, 2):
+        req["seed"] = rng.randrange(2**31)
+        json.dump(req, open("/tmp/song/req.json", "w"))
+        t0 = time.time()
+        subprocess.run([f"{args.ace}/build/ace-lm", "--models", f"{args.ace}/models", "--request", "/tmp/song/req.json"], check=True)
+        subprocess.run([f"{args.ace}/build/ace-synth", "--models", f"{args.ace}/models", "--request", "/tmp/song/req0.json"], check=True)
+        cand = "/tmp/song/req00.mp3"
+        print(f"[song] attempt {attempt} made in {(time.time() - t0) / 60:.0f} min")
+        problem = check_song(cand, args.seconds)
+        if not problem:
+            mp3 = cand
+            break
+        print(f"[song] rejected: {problem}")
+    if not mp3:
+        raise RuntimeError(f"both attempts failed the quality check ({problem})")
 
     final = f"/tmp/song/{title}.mp3"
     os.replace(mp3, final)
