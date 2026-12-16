@@ -107,6 +107,16 @@ comments:
   backlog_months: 12       # don't answer comments older than this
   max_pages: 40            # how many pages of 100 comments to scan per day
 
+clips_bot:                 # monthly free Pexels clips (needs the PEXELS_API_KEY secret)
+  per_month: 25
+  max_in_folder: 200       # oldest bot clips are removed past this
+  min_seconds: 5
+  max_seconds: 30
+  searches: ["dark gym workout", "weightlifting deadlift", "bodybuilder training", "boxing training",
+             "night running", "sprinting athlete", "battle ropes", "pull ups", "treadmill running",
+             "crossfit workout", "kettlebell", "boxer punching bag", "city running night", "athlete slow motion",
+             "push ups", "squat barbell", "jump rope", "trail running", "dumbbell training", "rowing machine"]
+
 shorts:
   seconds: 150             # vertical cut for Instagram Reels + YouTube Shorts (max 180)
 
@@ -125,6 +135,7 @@ gemini:
 
 # Titles & descriptions (discovery)
 seo:
+  footage_credit: "🎥 Footage: Pexels.com"
   # Your proven top titles (from the channel page; endings approximate). Gemini studies these;
   # once connected, the engine also pulls your current most-viewed titles live.
   proven_titles:
