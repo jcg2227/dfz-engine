@@ -8,9 +8,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install
         run: |
           sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install "kokoro>=0.9" soundfile
 
       - name: Read the sample scripts in different voices
