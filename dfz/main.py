@@ -336,7 +336,18 @@ def main():
         if not args.dry_run:
             vid = yt.upload(base + ".mp4", meta, when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
                             cfg["youtube"]["category_id"], cfg["youtube"]["ai_disclosure"])
-            yt.set_thumbnail(vid, base + ".jpg")
+            # The video is on YouTube now: record it right away, so a hiccup in any later
+            # step can never make the engine upload a second video for the same slot.
+            entry |= {"video_id": vid, "publish_at": when.isoformat()}
+            hist.append(entry)
+            if not args.local:
+                drive.write_json(eng_id, "state.json", state)
+            # Extras: a failure here is noted in the email but never stops the run.
+            try:
+                yt.set_thumbnail(vid, base + ".jpg")
+            except Exception as e:
+                entry["warning"] = f"thumbnail not set ({e}); add it in YouTube Studio"
+                print(f"[youtube] {entry['warning']}")
             pl_name = cfg["youtube"].get("playlists", {}).get(theme)
             if pl_name:
                 try:
@@ -346,11 +357,11 @@ def main():
                     yt.add_to_playlist(vid, pl)
                 except Exception as e:
                     print(f"[youtube] playlist step skipped: {e}")
-            entry |= {"video_id": vid, "publish_at": when.isoformat()}
             # Remove the big render once YouTube has it (it already confirmed the upload).
             os.remove(base + ".mp4")
             print(f"[youtube] uploaded {vid}, goes public {when:%a %b %d %I:%M %p}")
-        hist.append(entry)
+        else:
+            hist.append(entry)
         made.append(entry)
         for t in plan.tracks:  # free disk between videos
             if t["path"].startswith(work):
@@ -365,7 +376,8 @@ def main():
             from .google_io import send_email
             rows = "".join(
                 f"<li><b>{e['title']}</b><br>Goes public {dt.datetime.fromisoformat(e['publish_at']):%A %b %d, %I:%M %p} — "
-                f"<a href='https://studio.youtube.com/video/{e['video_id']}/edit'>review in Studio</a></li>"
+                f"<a href='https://studio.youtube.com/video/{e['video_id']}/edit'>review in Studio</a>"
+                f"{'<br><i>' + e['warning'] + '</i>' if e.get('warning') else ''}</li>"
                 for e in made)
             send_email(cfg["notify"]["email"], f"DFZ: {len(made)} new videos scheduled",
                        f"<p>This week's videos are uploaded as private and scheduled.</p><ul>{rows}</ul>"
@@ -383,7 +395,7 @@ def run_safely():
         err = traceback.format_exc()
         print(err)
         hint = ""
-        if type(e).__name__ == "RefreshError":
+        if type(e).__name__ == "RefreshError" or "invalid_grant" in err:
             which = ("YouTube (DFZ_YT_REFRESH_TOKEN)" if "DFZ_YT_REFRESH_TOKEN" in err or ("youtube" in err.lower() and "DFZ_DRIVE" not in err)
                      else "Drive (DFZ_DRIVE_REFRESH_TOKEN)")
             hint = (f"A Google login is no longer valid: {which}. Redo that sign-in in the "

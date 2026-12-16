@@ -131,8 +131,12 @@ def make_thumbnail(out_path: str, lines: list[str], badge: str, background: Imag
 
     # thin accent frame
     d.rectangle([0, H - 12, W, H], fill=accent)
-    img.save(out_path, quality=92)
-    return out_path
+    q = 92
+    while True:  # YouTube refuses thumbnails over 2 MB
+        img.save(out_path, quality=q)
+        if os.path.getsize(out_path) < 1_900_000 or q <= 60:
+            return out_path
+        q -= 8
 
 
 def use_finished(src: Image.Image, out_path: str) -> str:

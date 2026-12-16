@@ -44,6 +44,10 @@ def score_title(title: str, primaries: list[str], year: str, recent: list[str],
                 bonus: dict[str, float] | None = None) -> float:
     t = title.lower()
     s = 0.0
+    # Repeated words look spammy ("...RUNNING 2027 152 BPM RUNNING"): push those down hard.
+    words = [w for w in re.findall(r"[a-z]+", t) if len(w) > 3 and w not in ("music", "mix")]
+    if len(words) != len(set(words)):
+        s -= 6
     for phrase, b in (bonus or {}).items():   # learned from this channel's results
         if phrase.lower() in t[:45]:
             s += b
