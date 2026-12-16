@@ -22,12 +22,16 @@ jobs:
           sudo apt-get update && sudo apt-get install -y cmake libopenblas-dev ffmpeg
           pip install -r requirements.txt hf
 
-      - name: Get ACE-Step (cached after the first week)
+      - name: Identify this machine's CPU (the music program is built for a specific CPU)
+        id: cpu
+        run: echo "id=$(grep -m1 '^flags' /proc/cpuinfo | md5sum | cut -c1-10)" >> "$GITHUB_OUTPUT"
+
+      - name: Get ACE-Step (cached per CPU type)
         id: cache
         uses: actions/cache@v4
         with:
           path: ace
-          key: acestep-cpu-v1
+          key: acestep-cpu-v2-${{ steps.cpu.outputs.id }}
 
       - name: Build ACE-Step and download models (first week only)
         if: steps.cache.outputs.cache-hit != 'true'
