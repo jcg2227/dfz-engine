@@ -32,16 +32,22 @@ STYLES = [  # (theme, bpm range, sound) – rotated so the library stays balance
     ("focus", (110, 124), "dark minimal techno, deep hypnotic groove, steady pulse, no drops, focused and cinematic"),
 ]
 
-PROMPT = """You name and describe one new instrumental track for "Discipline Frequency Zone" (DFZ),
-a dark workout-music channel. Sound: {sound}. Tempo: {bpm} BPM.
+PROMPT = """You write one new song for "Discipline Frequency Zone" (DFZ), a dark workout-music channel.
+All DFZ songs have vocals: hard, motivational lyrics about discipline, pain, grind, pushing past limits
+(past titles: "Mind Says Quit", "Beast Mode Never Breaks", "Burn the Floor", "Pulse Road", "Discipline").
+Sound: {sound}. Tempo: {bpm} BPM.
 Recent titles (don't reuse or closely copy): {recent}
 
-Return JSON: {{"title": "...", "caption": "..."}}
-- title: 1 to 3 powerful words, like a gym anthem (e.g. "Iron Oath", "No Retreat", "Cold Discipline").
-  No numbers, no "DFZ", no quotes.
-- caption: one line, 15-35 words, describing the music for an AI music generator: genre, instruments,
-  energy, mood, tempo "{bpm} BPM", "instrumental". It MUST say the beat is continuous and driving
-  from start to finish, with no breaks, no breakdowns, no silence. No artist names.
+Return JSON: {{"title": "...", "caption": "...", "lyrics": "..."}}
+- title: 1 to 4 powerful words, like a gym anthem. No numbers, no "DFZ", no quotes.
+- caption: one line, 15-35 words, for an AI music generator: genre, instruments, vocal style
+  (e.g. "deep aggressive male vocals, chant hooks"), energy, mood, "{bpm} BPM". It MUST say the beat is
+  continuous and driving from start to finish with no breakdowns or silence. No artist names.
+- lyrics: original English lyrics in this structure, each section on its own lines with these tags:
+  [intro] (2 short lines), [verse] (4 lines), [chorus] (4 lines, the title in it), [verse] (4 lines),
+  [chorus] (repeat), [bridge] (2-4 lines, chant-like), [chorus] (repeat), [outro] (2 lines).
+  Short punchy lines (3-8 words). Gym, discipline, early mornings, no excuses, rise again.
+  Nothing violent, sexual, hateful or profane. No real names or brands.
 """
 
 
@@ -92,14 +98,18 @@ def main():
     if not title or title in recent:
         title = rng.choice(["Iron", "Steel", "Cold", "Silent", "Night", "Last", "Inner", "Hard"]) + " " + \
                 rng.choice(["Oath", "Pressure", "Grind", "Resolve", "Engine", "Frequency", "Discipline", "March"])
-    caption = out.get("caption") or f"{sound}, {bpm} BPM, instrumental, workout music"
+    caption = out.get("caption") or f"{sound}, {bpm} BPM, deep aggressive male vocals, workout anthem"
     caption += ", continuous driving beat from start to finish, no breakdowns, no silence"
+    lyrics = (out.get("lyrics") or "").strip()
+    if lyrics.count("[") < 4:          # Gemini unavailable or bad lyrics: keep the song instrumental
+        lyrics = "[Instrumental]"
     print(f"[song] {title} | {theme} | {bpm} BPM | {caption}")
+    print("[song] lyrics:\n" + lyrics)
 
     req = {
         "lm_model": "acestep-5Hz-lm-1.7B-Q8_0.gguf",
         "synth_model": "acestep-v15-turbo-Q8_0.gguf",
-        "caption": caption, "lyrics": "[Instrumental]",
+        "caption": caption, "lyrics": lyrics,
         "duration": args.seconds, "inference_steps": 8, "guidance_scale": 1.0, "shift": 3.0,
         "output_format": "mp3",
     }
