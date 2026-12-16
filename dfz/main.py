@@ -367,7 +367,7 @@ def run_safely():
         print(err)
         hint = ""
         if type(e).__name__ == "RefreshError":
-            which = ("YouTube (DFZ_YT_REFRESH_TOKEN)" if "youtube" in err.lower()
+            which = ("YouTube (DFZ_YT_REFRESH_TOKEN)" if "DFZ_YT_REFRESH_TOKEN" in err or ("youtube" in err.lower() and "DFZ_DRIVE" not in err)
                      else "Drive (DFZ_DRIVE_REFRESH_TOKEN)")
             hint = (f"A Google login is no longer valid: {which}. Redo that sign-in in the "
                     "OAuth Playground and replace the GitHub secret.")
