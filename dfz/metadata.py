@@ -18,6 +18,7 @@ import json
 import os
 import random
 import re
+import time
 
 import requests
 
@@ -143,20 +144,28 @@ def _gemini(prompt: str, model: str) -> dict | None:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    last = None
+    last, errors = None, []
     for m in dict.fromkeys([model, "gemini-flash-latest", "gemini-flash-lite-latest"]):
-        try:
-            r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=90, json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
-            })
-            if r.status_code == 404:
-                last = f"{m}: 404 not found"
-                continue
-            r.raise_for_status()
-            return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception as e:  # never block a video on the title writer
-            last = f"{m}: {e}".replace(key, "***")
+        for attempt in range(4):              # busy servers (429/500/503) usually clear in a minute
+            try:
+                r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=120, json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
+                })
+                if r.status_code == 404:
+                    last = f"{m}: 404 not found"
+                    break
+                if r.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+                    last = f"{m}: {r.status_code}"
+                    time.sleep(20 * (attempt + 1))
+                    continue
+                r.raise_for_status()
+                return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+            except Exception as e:  # never block a video on the title writer
+                last = f"{m}: {e}".replace(key, "***")
+                break
+        errors.append(last)
+    last = " | ".join(e for e in errors if e)
     print(f"[metadata] Gemini failed, using built-in formula: {last}")
     return None
 
