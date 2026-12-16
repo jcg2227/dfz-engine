@@ -137,6 +137,7 @@ def main():
     ap.add_argument("--check", action="store_true", help="only test the Google logins, then stop")
     ap.add_argument("--comments-preview", action="store_true", help="show the replies it would post, post nothing")
     ap.add_argument("--review-hours", type=float, help="override the review window (e.g. 2 to fill tomorrow's slot)")
+    ap.add_argument("--publish-at", help="one-off extra video today at HH:MM New York time (doesn't touch the schedule)")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(os.path.join(ROOT, "config.yaml")))
@@ -263,7 +264,11 @@ def main():
             except Exception as e:
                 print(f"[learn] skipped: {e}")
     slots = publish_slots(cfg, count, [h.get("publish_at", "") for h in hist])
-    if not args.count and not args.dry_run:
+    if args.publish_at:                      # one-off extra video, outside the normal schedule
+        hh, mm = map(int, args.publish_at.split(":"))
+        t = dt.datetime.now(ZoneInfo(sch["timezone"])).replace(hour=hh, minute=mm, second=0, microsecond=0)
+        slots, count = [(t, args.minutes or 25)], 1
+    if not args.count and not args.dry_run and not args.publish_at:
         # Space the work out: at most one new video per day (New York time).
         # The later daily tries only act if the earlier one failed.
         today = dt.datetime.now(ZoneInfo(sch["timezone"])).date()
@@ -381,6 +386,9 @@ def main():
                  "thumbs": [used_thumb] if used_thumb else []}
 
         if not args.dry_run:
+            soonest = dt.datetime.now(when.tzinfo) + dt.timedelta(minutes=30)
+            if when < soonest:                # render ran long: publish 30 min from now instead
+                when = soonest.replace(second=0, microsecond=0)
             vid = yt.upload(base + ".mp4", meta, when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
                             cfg["youtube"]["category_id"], cfg["youtube"]["ai_disclosure"])
             # The video is on YouTube now: record it right away, so a hiccup in any later
