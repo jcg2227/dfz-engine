@@ -72,11 +72,10 @@ style:
 # Weekly batch: how many videos, and when they go public.
 schedule:
   # One video per publish day, each with its own length (minutes).
-  publish_days:
-    Mon: 22
-    Wed: 25
-    Fri: 30
-    Sun: 45
+  publish_days:              # 3 videos a week
+    Mon: 25
+    Wed: 30
+    Fri: 45
   publish_time: "17:00"
   timezone: "America/New_York"
   review_hours: 3          # earliest a new video can go public after it's made

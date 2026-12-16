@@ -248,7 +248,7 @@ def write(plan: Plan, cfg: dict, live_top_titles: list[str], recent_titles: list
     if stream:
         parts.insert(2, "🎵 STREAM THIS MUSIC\n" + "\n".join(stream))
     if links.get("subscribe"):
-        parts.append(f"🔔 New session every Mon · Wed · Fri · Sun: {links['subscribe']}")
+        parts.append(f"🔔 New session every Mon · Wed · Fri: {links['subscribe']}")
     if cfg["seo"].get("footage_credit"):
         parts.append(cfg["seo"]["footage_credit"])
     parts.append(" ".join(hashtags[:3]))
