@@ -146,7 +146,7 @@ def _gemini(prompt: str, model: str, images: list[bytes] | None = None) -> dict 
     if not key:
         return None
     last, errors = None, []
-    for m in dict.fromkeys([model, "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"]):
+    for m in dict.fromkeys([model, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest"]):
         for attempt in range(4):              # busy servers (429/500/503) usually clear in a minute
             try:
                 r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=300, json={
@@ -164,6 +164,12 @@ def _gemini(prompt: str, model: str, images: list[bytes] | None = None) -> dict 
                     continue
                 r.raise_for_status()
                 return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+            except requests.exceptions.RequestException as e:   # timeout: wait, retry same model
+                last = f"{m}: {e}".replace(key, "***")
+                if attempt < 3:
+                    time.sleep(20 * (attempt + 1))
+                    continue
+                break
             except Exception as e:  # never block a video on the title writer
                 last = f"{m}: {e}".replace(key, "***")
                 break
@@ -209,7 +215,7 @@ def write(plan: Plan, cfg: dict, live_top_titles: list[str], recent_titles: list
         proven="\n".join(f"- {t}" for t in proven),
         recent="\n".join(f"- {t}" for t in recent_titles[-12:]) or "- (none yet)",
         primary=", ".join(kw["primary"]), secondary=", ".join(kw["secondary"]),
-        emoji=" ".join(emoji)), cfg.get("gemini", {}).get("model", "gemini-2.5-flash")) or {}
+        emoji=" ".join(emoji)), cfg.get("gemini", {}).get("model", "gemini-flash-latest")) or {}
 
     candidates = [re.sub(r"\s+", " ", t).strip() for t in g.get("titles", []) if t.strip()]
     candidates += [c.replace("{bpm}", str(bpm)) for c in formula_titles(theme, plan, cfg, rng)]   # always in the running as a safety net
