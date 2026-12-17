@@ -69,9 +69,19 @@ def forget_deleted(yt, state: dict):
     except Exception as e:
         print(f"[history] could not check for deleted videos: {e}")
         return
-    gone = [h for h in hist if h.get("video_id") in set(ids) - alive]
-    for h in gone:
-        h["deleted"] = True
+    # A video counts as deleted only when it is missing in two checks in a row (two different
+    # runs), so one bad answer from YouTube can never free a slot that is really taken.
+    gone = []
+    for h in hist:
+        if h.get("video_id") not in set(ids):
+            continue
+        if h["video_id"] in alive:
+            h.pop("missing", None)
+        elif h.get("missing"):
+            h["deleted"] = True
+            gone.append(h)
+        else:
+            h["missing"] = 1
     if gone:
         titles = {h.get("title") for h in gone}
         vids = {h["video_id"] for h in gone}
@@ -381,6 +391,9 @@ def main():
                 ok, what = clipcheck.check(p, cfg["gemini"]["model"])
                 checks += 1
                 time.sleep(6)             # stay inside Gemini's free per-minute limit
+                if ok is None:            # Gemini busy / daily limit: stop checking for this run
+                    checks = 10**6
+                    print("[clips] Gemini unavailable: remaining new clips will be checked next run")
                 if ok is not None:
                     gym[f["id"]] = ok
                 if ok is False:

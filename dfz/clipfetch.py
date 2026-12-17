@@ -93,7 +93,8 @@ def main():
         ok, what = clipcheck.check(p, cfg["gemini"]["model"])
         os.remove(p)
         if ok is None:
-            continue                         # Gemini busy: try again next time
+            print("[clips] Gemini unavailable: the rest are re-checked next run")
+            break                            # Gemini busy / daily limit: try again next time
         checked[f["id"]] = ok
         if not ok:
             rej_id = rej_id or drive.ensure_folder("rejected clips", eng_id)
@@ -101,6 +102,8 @@ def main():
             if f["id"] in st["added"]:
                 st["added"].remove(f["id"])
             print(f"[clips] moved out non-gym clip {f['name']}: {what}")
+        if len(checked) % 10 == 0:           # keep progress if the run is cut short
+            drive.write_json(eng_id, "pexels.json", st)
         time.sleep(4)                        # stay inside Gemini's free per-minute limit
     drive.write_json(eng_id, "pexels.json", st)
 
@@ -136,8 +139,9 @@ def main():
                         best = max(files, key=lambda f: f["width"])
                         yield "pexels", v["id"], (v.get("user") or {}).get("name", "pexels"), v.get("duration", 0), best["link"]
 
+    gemini_down = False
     for q in searches:
-        if added >= bc["per_month"]:
+        if added >= bc["per_month"] or gemini_down:
             break
         for src, vid, user, dur, url in candidates(q):
             if added >= bc["per_month"]:
@@ -157,7 +161,12 @@ def main():
                 os.remove(p)
                 continue
             ok, what = clipcheck.check(p, cfg["gemini"]["model"])
-            if not ok:                       # not clearly a workout (or can't be verified): skip it
+            if ok is None:                   # can't verify today: stop, try again next month
+                os.remove(p)
+                print("[clips] Gemini unavailable: no more new clips this run")
+                gemini_down = True
+                break
+            if not ok:                       # not clearly a workout: skip it
                 print(f"[clips] skipped '{q}' clip {vid}: {what or 'not a workout'}")
                 os.remove(p)
                 continue
