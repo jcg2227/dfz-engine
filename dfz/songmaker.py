@@ -24,24 +24,46 @@ from .metadata import _gemini
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-STYLES = [  # (theme, bpm range, sound) – rotated so the library stays balanced
-    ("lifting", (126, 140), "dark heavy techno, distorted rumbling kick, menacing industrial synths, aggressive and powerful"),
-    ("lifting", (128, 145), "drift phonk, cowbell melody, heavy 808 bass, dark aggressive gym energy"),
-    ("running", (150, 172), "fast driving techno, relentless four-on-the-floor kick, rolling bassline, hypnotic arps, high energy"),
-    ("hiit", (140, 160), "hard techno, pounding kick, acid bassline, intense build-ups and drops"),
-    ("focus", (110, 124), "dark minimal techno, deep hypnotic groove, steady pulse, no drops, focused and cinematic"),
+# DFZ MUSIC IS ONLY TECHNO, EDM OR PHONK. Every style below is one of those three; the
+# caption sent to the music AI always starts with the locked genre tags, and any other
+# genre word Gemini might write (pop, rock, rap, jazz, country, ballad...) is removed.
+STYLES = [  # (theme, bpm range, locked genre tags, sound) - rotated so the library stays balanced
+    ("lifting", (126, 140), "dark techno, industrial techno", "distorted rumbling kick, menacing industrial synths, aggressive and powerful"),
+    ("lifting", (128, 145), "phonk, drift phonk", "cowbell melody, heavy distorted 808 bass, dark aggressive gym energy"),
+    ("running", (150, 172), "techno, fast driving techno", "relentless four-on-the-floor kick, rolling bassline, hypnotic arps, high energy"),
+    ("hiit", (140, 160), "hard techno, EDM", "pounding kick, acid bassline, intense build-ups and big drops"),
+    ("lifting", (125, 132), "EDM, big room EDM", "huge festival kick, aggressive lead synth drops, powerful build-ups, gym anthem energy"),
+    ("hiit", (130, 150), "phonk, gym phonk", "hard cowbell, punchy 808 kicks, dark distorted bass, aggressive workout energy"),
+    ("focus", (110, 124), "minimal techno, dark techno", "deep hypnotic groove, steady pulse, no drops, focused and cinematic"),
 ]
+ALLOWED = ("techno", "edm", "phonk")
+BANNED_GENRES = re.compile(
+    r"\b(pop|k-pop|rock|metal|punk|rap|hip[- ]?hop|r&b|rnb|soul|jazz|blues|country|folk|acoustic|"
+    r"ballad|reggae|reggaeton|latin|classical|orchestral|piano ballad|gospel|lo-?fi|ambient|"
+    r"singer[- ]songwriter|indie|funk|disco|afrobeats?|dancehall|trap|drill|r ?& ?b|"
+    r"guitars?|banjo|violins?|saxophone|ukulele|harmonica|strings? section)\b", re.I)
+
+
+def lock_genre(caption: str, genre: str, bpm: int) -> str:
+    """Caption always starts with the DFZ genre; other genres are removed."""
+    cleaned = BANNED_GENRES.sub("", caption or "")
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s*,\s*(,\s*)+", ", ", cleaned).strip(" ,")
+    return (f"{genre}, workout {genre.split(',')[0]}, {bpm} BPM, " + cleaned).strip(" ,")
+
 
 PROMPT = """You write one new song for "Discipline Frequency Zone" (DFZ), a dark workout-music channel.
 All DFZ songs have vocals: hard, motivational lyrics about discipline, pain, grind, pushing past limits
 (past titles: "Mind Says Quit", "Beast Mode Never Breaks", "Burn the Floor", "Pulse Road", "Discipline").
-Sound: {sound}. Tempo: {bpm} BPM.
+Genre: {genre} ONLY (DFZ only makes techno, EDM or phonk - never pop, rock, rap, ballads or any
+other genre). Sound: {sound}. Tempo: {bpm} BPM.
 Recent titles (don't reuse or closely copy): {recent}
 
 Return JSON: {{"title": "...", "caption": "...", "lyrics": "..."}}
 - title: 1 to 4 powerful words, like a gym anthem. No numbers, no "DFZ", no quotes.
 - caption: one line, 15-35 words, for an AI music generator: genre, instruments, vocal style
-  (e.g. "deep aggressive male vocals, chant hooks"), energy, mood, "{bpm} BPM". It MUST say the beat is
+  (e.g. "deep aggressive male vocals, chant hooks"), energy, mood, "{bpm} BPM". The genre words must
+  be only {genre}. It MUST say the beat is
   continuous and driving from start to finish with no breakdowns or silence. No artist names.
 - lyrics: original English lyrics in this structure, each section on its own lines with these tags:
   [intro] (2 short lines), [verse] (4 lines), [chorus] (4 lines, the title in it), [verse] (4 lines),
@@ -90,16 +112,18 @@ def main():
         state = drive.read_json(eng_id, "songs.json", {"made": []})
     made = state.setdefault("made", [])
 
-    theme, (lo, hi), sound = STYLES[len(made) % len(STYLES)]
+    theme, (lo, hi), genre, sound = STYLES[len(made) % len(STYLES)]
     bpm = rng.randint(lo, hi)
     recent = [m["title"] for m in made[-30:]]
-    out = _gemini(PROMPT.format(sound=sound, bpm=bpm, recent=recent), cfg["gemini"]["model"]) or {}
+    out = _gemini(PROMPT.format(sound=sound, genre=genre, bpm=bpm, recent=recent), cfg["gemini"]["model"]) or {}
     title = re.sub(r"[^A-Za-z' ]", "", out.get("title", "")).strip().title()[:40]
     if not title or title in recent:
         title = rng.choice(["Iron", "Steel", "Cold", "Silent", "Night", "Last", "Inner", "Hard"]) + " " + \
                 rng.choice(["Oath", "Pressure", "Grind", "Resolve", "Engine", "Frequency", "Discipline", "March"])
-    caption = out.get("caption") or f"{sound}, {bpm} BPM, deep aggressive male vocals, workout anthem"
+    caption = out.get("caption") or f"{sound}, deep aggressive male vocals, workout anthem"
+    caption = lock_genre(caption, genre, bpm)
     caption += ", continuous driving beat from start to finish, no breakdowns, no silence"
+    assert any(g in caption.lower() for g in ALLOWED)
     lyrics = (out.get("lyrics") or "").strip()
     if lyrics.count("[") < 4:          # Gemini unavailable or bad lyrics: keep the song instrumental
         lyrics = "[Instrumental]"
@@ -137,7 +161,7 @@ def main():
         music = drive.find_folder("music", lib_id)
         folder = drive.ensure_folder("AI songs", music)
         fid = drive.upload_file(final, folder, mimetype="audio/mpeg")
-        made.append({"title": title, "theme": theme, "bpm": bpm, "caption": caption, "file_id": fid,
+        made.append({"title": title, "theme": theme, "genre": genre, "bpm": bpm, "caption": caption, "file_id": fid,
                      "date": time.strftime("%Y-%m-%d")})
         drive.write_json(eng_id, "songs.json", state)
         print(f"[song] saved to Drive: DFZ Library/music/AI songs/{title}.mp3")

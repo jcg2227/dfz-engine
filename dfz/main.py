@@ -22,6 +22,7 @@ import random
 import shutil
 import subprocess
 import tempfile
+import time
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -54,6 +55,36 @@ def publish_slots(cfg: dict, count: int, taken: list[str]) -> list[tuple[dt.date
                 slots.append((t, int(s["publish_days"][name])))
         day += dt.timedelta(days=1)
     return slots
+
+
+def forget_deleted(yt, state: dict):
+    """Videos you deleted on YouTube no longer count: their publish slot opens up again,
+    their clips / songs / thumbnails don't count as used, and their queued Reels are dropped."""
+    hist = state.get("history", [])
+    ids = [h["video_id"] for h in hist if h.get("video_id") and not h.get("deleted")]
+    if not ids:
+        return
+    try:
+        alive = set(yt.views(ids))
+    except Exception as e:
+        print(f"[history] could not check for deleted videos: {e}")
+        return
+    gone = [h for h in hist if h.get("video_id") in set(ids) - alive]
+    for h in gone:
+        h["deleted"] = True
+    if gone:
+        titles = {h.get("title") for h in gone}
+        vids = {h["video_id"] for h in gone}
+        state["social_queue"] = [i for i in state.get("social_queue", [])
+                                 if not (i.get("video_id") in vids or (not i.get("video_id") and i.get("title") in titles))]
+        print(f"[history] {len(gone)} video(s) were deleted on YouTube: their slots and library uses are freed")
+
+
+def is_own(f: dict, bot_folder: str) -> bool:
+    """Jimmy's own files vs. the ones the bots added (Stock clips, AI songs)."""
+    if "local" in f:
+        return os.path.basename(os.path.dirname(f["local"])).lower() != bot_folder
+    return f.get("folder", "").lower() != bot_folder
 
 
 def probe_duration(p: str) -> float:
@@ -193,6 +224,7 @@ def main():
         from .google_io import YouTube
         yt = YouTube()
         check_youtube_channel(yt, cfg)
+        forget_deleted(yt, state)
         try:
             example_titles = yt.top_titles()
         except Exception as e:
@@ -247,9 +279,15 @@ def main():
         raise RuntimeError(f"Library looks empty: {len(tracks)} tracks, {len(clip_files)} clips found. "
                            "Check the DFZ Library/music and DFZ Library/clips folders.")
     by_id = {f["id"]: f for f in track_files}
+    good_ai = []
+    if drive:   # AI songs made under the techno / EDM / phonk rule (they carry a "genre")
+        songs = drive.read_json(eng_id, "songs.json", {"made": []})
+        good_ai = [m["file_id"] for m in songs.get("made", []) if m.get("genre") and m.get("file_id")]
+    cfg.setdefault("library_rules", {})["_good_ai_ids"] = good_ai
 
 
-    hist = state["history"]
+    hist_all = state["history"]
+    hist = [h for h in hist_all if not h.get("deleted")]   # deleted videos don't count
     # Learning: record 7-day views for videos old enough, to steer future titles.
     if yt:
         due = [h for h in hist if h.get("video_id") and h.get("views_7d") is None and h.get("publish_at")
@@ -307,20 +345,95 @@ def main():
         track_age, clip_age = last_used("tracks"), last_used("clips")
         recent_tracks = {t for t, a in track_age.items() if a < cfg["rotation"]["track_cooldown_videos"]}
 
-        # Clip pool: least recently used first (never-used clips first), with a little
-        # randomness so the order isn't predictable. Up to 60 clips per video.
-        ranked = sorted(clip_files, key=lambda f: (-clip_age.get(f["id"], 10**6), rng.random()))
-        pool = ranked[: min(len(ranked), 60)]
-        clips, id_by_path = [], {}
-        for f in pool:
+        rules = cfg.get("library_rules", {})
+        max_uses = int(rules.get("max_uses", 3))
+        def uses_of(key):
+            n = {}
+            for h in hist:
+                for x in set(h.get(key, [])):
+                    n[x] = n.get(x, 0) + 1
+            return n
+        clip_uses, track_uses = uses_of("clips"), uses_of("tracks")
+
+        # ---- CLIPS: Jimmy's own clips first, each at most `max_uses` videos. Bot "Stock" clips
+        # only top up once the own clips are used up. Every clip must be gym/workout footage
+        # (checked once by Gemini and remembered); off-topic clips are never used.
+        gym = state.setdefault("clip_gym", {})
+        stock_name = rules.get("bot_clips_folder", "stock").lower()
+        def rank(fs):
+            return sorted(fs, key=lambda f: (clip_uses.get(f["id"], 0), -clip_age.get(f["id"], 10**6), rng.random()))
+        own = [f for f in clip_files if is_own(f, stock_name) and gym.get(f["id"]) is not False]
+        bot = [f for f in clip_files if not is_own(f, stock_name) and gym.get(f["id"]) is not False]
+        own_fresh = rank([f for f in own if clip_uses.get(f["id"], 0) < max_uses])
+        bot_fresh = rank([f for f in bot if clip_uses.get(f["id"], 0) < max_uses])
+        want, min_own = int(rules.get("clips_per_video", 60)), int(rules.get("min_clips_per_video", 25))
+        order = own_fresh if len(own_fresh) >= min_own else own_fresh + bot_fresh
+        if len(order) < min_own:          # everything used 3x already: least-used first
+            order += rank([f for f in own + bot if f not in order])
+        clips, id_by_path, checks, rejected = [], {}, 0, []
+        rej_folder = None
+        for f in order:
+            if len(clips) >= want:
+                break
             p = fetch(f, "clips")
+            if f["id"] not in gym and not args.local and checks < int(rules.get("gym_checks_per_run", 60)):
+                from . import clipcheck
+                ok, what = clipcheck.check(p, cfg["gemini"]["model"])
+                checks += 1
+                time.sleep(6)             # stay inside Gemini's free per-minute limit
+                if ok is not None:
+                    gym[f["id"]] = ok
+                if ok is False:
+                    rejected.append(f"{f['name']} ({what})")
+                    if not is_own(f, stock_name) and drive:   # bot clip: move it out of the library
+                        try:
+                            rej_folder = rej_folder or drive.ensure_folder("rejected clips", eng_id)
+                            drive.move(f["id"], rej_folder)
+                        except Exception as e:
+                            print(f"[clips] could not move {f['name']}: {e}")
+                    continue
+            if not is_own(f, stock_name) and gym.get(f["id"]) is not True and not args.local:
+                continue                  # bot clips are used only once confirmed as gym footage
             id_by_path[p] = f["id"]
             d = (int(f.get("videoMediaMetadata", {}).get("durationMillis", 0)) / 1000) or probe_duration(p)
             clips.append(Clip(p, d, f["name"]))
+        n_own = sum(1 for p in id_by_path.values() if is_own(next(x for x in clip_files if x["id"] == p), stock_name))
+        print(f"[clips] {len(clips)} clips for this video: {n_own} yours, {len(clips) - n_own} bot stock"
+              + (f"; skipped as not gym/workout: {rejected}" if rejected else ""))
+        if drive and checks:
+            drive.write_json(eng_id, "state.json", state)
+        if not clips:
+            raise RuntimeError("No gym/workout clips available - add clips to DFZ Library/clips")
 
-        plan = make_plan(theme, cfg, tracks, clips, minutes, seed,
+        # ---- MUSIC: Jimmy's own songs first (each at most `max_uses` videos); the bot's AI songs
+        # only when the own songs run short. Old AI songs from before the techno/EDM/phonk rule
+        # are never used.
+        ai_name = rules.get("bot_music_folder", "ai songs").lower()
+        good_ai = set(rules.get("_good_ai_ids", []))
+        def track_file(t):
+            return by_id[t.path]
+        own_t = [t for t in tracks if is_own(track_file(t), ai_name)]
+        ai_t = [t for t in tracks if not is_own(track_file(t), ai_name) and t.path in good_ai]
+        need = minutes * 60 * 1.3
+        def total(ts):
+            return sum(t.duration for t in ts)
+        own_fresh_t = [t for t in own_t if track_uses.get(t.title, 0) < max_uses]
+        ai_fresh_t = [t for t in ai_t if track_uses.get(t.title, 0) < max_uses]
+        age = dict(track_age)
+        if total(own_fresh_t) >= need:
+            use_tracks = own_fresh_t
+        elif total(own_fresh_t + ai_fresh_t) >= need:
+            use_tracks = own_fresh_t + ai_fresh_t
+            age |= {t.title: 0 for t in ai_fresh_t}      # own songs are still picked first
+        else:
+            use_tracks = own_t + ai_t
+            age |= {t.title: 0 for t in ai_t}
+        print(f"[music] choosing from {len(use_tracks)} songs "
+              f"({sum(1 for t in use_tracks if t in own_t)} yours, {sum(1 for t in use_tracks if t in ai_t)} AI)")
+
+        plan = make_plan(theme, cfg, use_tracks or tracks, clips, minutes, seed,
                          recently_used_tracks=recent_tracks, max_seconds=args.max_seconds,
-                         track_age=track_age)
+                         track_age=age)
         for t in plan.tracks:  # swap track ids for downloaded paths
             t["id"] = t["path"]
             t["path"] = fetch(by_id[t["id"]], "music")
@@ -394,6 +507,7 @@ def main():
             # The video is on YouTube now: record it right away, so a hiccup in any later
             # step can never make the engine upload a second video for the same slot.
             entry |= {"video_id": vid, "publish_at": when.isoformat()}
+            hist_all.append(entry)
             hist.append(entry)
             if not args.local:
                 drive.write_json(eng_id, "state.json", state)
@@ -432,7 +546,7 @@ def main():
                 if drive and mt.ready and mt.ig:
                     sfold = drive.ensure_folder("shorts", eng_id)
                     state.setdefault("social_queue", []).append({
-                        "file_id": drive.upload_file(clip, sfold), "title": meta["title"],
+                        "file_id": drive.upload_file(clip, sfold), "title": meta["title"], "video_id": vid,
                         "platforms": ["instagram"], "caption": social.caption(cfg, meta, theme, vid),
                         "post_after": (when + dt.timedelta(minutes=10)).astimezone(dt.timezone.utc).isoformat()})
                     print("[social] Instagram Reel queued for when the video is public")
@@ -455,6 +569,7 @@ def main():
             os.remove(base + ".mp4")
             print(f"[youtube] uploaded {vid}, goes public {when:%a %b %d %I:%M %p}")
         else:
+            hist_all.append(entry)
             hist.append(entry)
         made.append(entry)
         for t in plan.tracks:  # free disk between videos

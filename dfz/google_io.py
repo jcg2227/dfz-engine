@@ -76,7 +76,7 @@ class Drive:
             while True:
                 r = self.svc.files().list(
                     q=f"'{fid}' in parents and trashed = false", pageToken=token, pageSize=1000,
-                    fields="nextPageToken, files(id,name,mimeType,size,videoMediaMetadata(durationMillis))",
+                    fields="nextPageToken, files(id,name,mimeType,size,createdTime,videoMediaMetadata(durationMillis))",
                     supportsAllDrives=True, includeItemsFromAllDrives=True).execute(num_retries=3)
                 for f in r["files"]:
                     if f["mimeType"] == FOLDER:
@@ -118,6 +118,12 @@ class Drive:
         while resp is None:
             _, resp = req.next_chunk(num_retries=5)
         return resp["id"]
+
+    def move(self, file_id: str, folder_id: str):
+        """Move a file into another folder (nothing is deleted)."""
+        f = self.svc.files().get(fileId=file_id, fields="parents", supportsAllDrives=True).execute(num_retries=3)
+        self.svc.files().update(fileId=file_id, addParents=folder_id, removeParents=",".join(f.get("parents", [])),
+                                fields="id", supportsAllDrives=True).execute(num_retries=3)
 
     def delete(self, file_id: str):
         self.svc.files().delete(fileId=file_id, supportsAllDrives=True).execute(num_retries=3)

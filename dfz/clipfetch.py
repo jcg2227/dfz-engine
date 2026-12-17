@@ -1,6 +1,10 @@
 """Monthly clip bot: fresh free workout footage (Pixabay, or Pexels) into the DFZ library.
 
-- searches Pexels for footage in the DFZ style (gym, running, boxing, night city...)
+- searches for GYM / WORKOUT / FITNESS footage only: Pixabay "sports" category, the clip's tags
+  must contain a workout word and no off-topic word, then Gemini looks at 3 frames and must
+  confirm it shows a workout (no animals, boats, landscapes, random people...)
+- first, re-checks the clips already in Stock and moves any non-gym ones out
+  (to DFZ Library/_engine/rejected clips) so they are never used
 - keeps landscape, HD (1280+ wide), 5-30 s clips
 - skips anything already in the library: by Pexels video ID (in file names) and by a
   picture fingerprint, so renamed copies of the same clip are caught too
@@ -19,6 +23,8 @@ import time
 import numpy as np
 import requests
 import yaml
+
+from . import clipcheck
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VIDEO = (".mp4", ".mov", ".m4v", ".webm")
@@ -77,6 +83,27 @@ def main():
     print(f"[clips] library: {len(lib)} clips, {len(ids)} known Pexels IDs")
     drive.write_json(eng_id, "pexels.json", st | {"ids": sorted(ids)})
 
+    # 1b) re-check the bot's Stock clips once: anything that isn't gym/workout is moved out
+    checked = st.setdefault("gym_checked", {})
+    rej_id = None
+    for f in drive.list_tree(pex_id):
+        if not f["name"].lower().endswith(VIDEO) or f["id"] in checked:
+            continue
+        p = drive.download(f["id"], os.path.join(work, "chk.mp4"))
+        ok, what = clipcheck.check(p, cfg["gemini"]["model"])
+        os.remove(p)
+        if ok is None:
+            continue                         # Gemini busy: try again next time
+        checked[f["id"]] = ok
+        if not ok:
+            rej_id = rej_id or drive.ensure_folder("rejected clips", eng_id)
+            drive.move(f["id"], rej_id)
+            if f["id"] in st["added"]:
+                st["added"].remove(f["id"])
+            print(f"[clips] moved out non-gym clip {f['name']}: {what}")
+        time.sleep(4)                        # stay inside Gemini's free per-minute limit
+    drive.write_json(eng_id, "pexels.json", st)
+
     # 2) fetch new clips (Pixabay; Pexels too if a key exists)
     rng = random.Random()
     searches = list(bc["searches"])
@@ -88,12 +115,12 @@ def main():
         """Yield (source, id, user, duration, mp4_url) for one search."""
         if pkey:
             r = requests.get(PIXABAY, timeout=60, params={
-                "key": pkey, "q": q, "video_type": "film", "safesearch": "true",
+                "key": pkey, "q": q, "video_type": "film", "safesearch": "true", "category": "sports",
                 "per_page": 50, "page": rng.randint(1, 3)})
             if r.status_code == 200:
                 for v in r.json().get("hits", []):
                     f = v["videos"].get("medium") or {}
-                    if f.get("url") and (f.get("width") or 0) >= 1280:
+                    if f.get("url") and (f.get("width") or 0) >= 1280 and clipcheck.tags_ok(v.get("tags", "")):
                         yield "pixabay", v["id"], v.get("user", "pixabay"), v.get("duration", 0), f["url"]
             else:
                 print(f"[clips] Pixabay search '{q}' failed: {r.status_code}")
@@ -127,6 +154,11 @@ def main():
             seen.add(vid)
             h = fingerprint(p)
             if h is None or any(similar(h, x) for x in hashes):
+                os.remove(p)
+                continue
+            ok, what = clipcheck.check(p, cfg["gemini"]["model"])
+            if not ok:                       # not clearly a workout (or can't be verified): skip it
+                print(f"[clips] skipped '{q}' clip {vid}: {what or 'not a workout'}")
                 os.remove(p)
                 continue
             who = re.sub(r"[^a-z0-9]+", "-", str(user).lower()).strip("-") or src

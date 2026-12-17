@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import difflib
+import base64
 import json
 import os
 import random
@@ -138,7 +139,7 @@ Return JSON only:
   "thumb_subline": "2-5 UPPERCASE words, e.g. DARK TECHNO GYM MIX"}}"""
 
 
-def _gemini(prompt: str, model: str) -> dict | None:
+def _gemini(prompt: str, model: str, images: list[bytes] | None = None) -> dict | None:
     """Ask Gemini for JSON. If a model name is retired (404), fall back to Google's
     always-current 'latest' aliases so titles keep working without code changes."""
     key = os.environ.get("GEMINI_API_KEY")
@@ -149,7 +150,9 @@ def _gemini(prompt: str, model: str) -> dict | None:
         for attempt in range(4):              # busy servers (429/500/503) usually clear in a minute
             try:
                 r = requests.post(GEMINI_URL.format(model=m), params={"key": key}, timeout=300, json={
-                    "contents": [{"parts": [{"text": prompt}]}],
+                    "contents": [{"parts": [{"text": prompt}] + [
+                        {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}}
+                        for b in (images or [])]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
                 })
                 if r.status_code == 404:
