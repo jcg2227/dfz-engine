@@ -1,0 +1,20 @@
+name: Keep schedules alive
+# Public repos: GitHub pauses scheduled workflows after 60 days with no repo activity.
+# Once a month this re-enables every workflow, which resets that 60-day clock.
+on:
+  schedule:
+    - cron: "23 14 2 * *"     # 2nd of each month
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-enable all workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api repos/${{ github.repository }}/actions/workflows --jq '.workflows[].id'); do
+            gh api -X PUT repos/${{ github.repository }}/actions/workflows/$id/enable && echo "kept alive: $id"
+          done
