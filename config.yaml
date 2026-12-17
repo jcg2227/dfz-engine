@@ -116,7 +116,8 @@ notify:
 comments:
   enabled: true
   days: ["Mon", "Thu"]     # reply twice a week (saves GitHub minutes)
-  max_per_day: 80          # new comments first, then the backlog (newest first)
+  max_per_day: 60          # new comments first, then the backlog (newest first); 60 keeps all
+                           # channels together under YouTube's free daily limit
   backlog_months: 12       # don't answer comments older than this
   max_pages: 40            # how many pages of 100 comments to scan per day
 
