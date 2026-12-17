@@ -47,6 +47,18 @@ rotation:
   clip_cooldown_videos: 3    # don't reuse a clip in the next N videos if avoidable
   track_cooldown_videos: 6   # don't reuse a track in the next N videos
 
+# YOUR LIBRARY FIRST: your own clips (DFZ Library/clips, not "Stock"), your own songs
+# (DFZ Library/music, not "AI songs") and your thumbnails are used first, each at most
+# `max_uses` videos. Only when they run out does the bot use its own downloaded clips,
+# its AI songs and thumbnails it makes itself. All clips must pass the gym/workout check.
+library_rules:
+  max_uses: 3
+  bot_clips_folder: "Stock"        # clips the clip bot downloads (Pixabay)
+  bot_music_folder: "AI songs"     # songs the song bot makes (techno / EDM / phonk only)
+  clips_per_video: 60
+  min_clips_per_video: 25          # below this many fresh own clips, bot clips top up
+  gym_checks_per_run: 60           # new clips checked by Gemini per run (free limit)
+
 thumbnails:
   max_uses: 3               # each uploaded thumbnail is used for at most 3 videos (spread out)
   # When no unused uploaded thumbnail is left, the engine makes its own from the
@@ -72,10 +84,11 @@ style:
 # Weekly batch: how many videos, and when they go public.
 schedule:
   # One video per publish day, each with its own length (minutes).
-  publish_days:              # 3 videos a week
+  publish_days:              # 4 videos a week
     Mon: 25
     Wed: 30
     Fri: 45
+    Sun: 35
   publish_time: "17:00"
   timezone: "America/New_York"
   review_hours: 3          # earliest a new video can go public after it's made
@@ -112,10 +125,12 @@ clips_bot:                 # monthly free stock clips (needs the PIXABAY_API_KEY
   max_in_folder: 200       # oldest bot clips are removed past this
   min_seconds: 5
   max_seconds: 30
-  searches: ["dark gym workout", "weightlifting deadlift", "bodybuilder training", "boxing training",
-             "night running", "sprinting athlete", "battle ropes", "pull ups", "treadmill running",
-             "crossfit workout", "kettlebell", "boxer punching bag", "city running night", "athlete slow motion",
-             "push ups", "squat barbell", "jump rope", "trail running", "dumbbell training", "rowing machine"]
+  # GYM / WORKOUT / FITNESS ONLY. Every new clip must also pass the tag filter and the
+  # Gemini picture check (dfz/clipcheck.py) - nature, animals, boats, cities etc. are rejected.
+  searches: ["gym workout", "weightlifting", "deadlift", "bench press", "barbell squat", "bodybuilder gym",
+             "dumbbell workout", "kettlebell workout", "crossfit", "boxing training", "punching bag",
+             "push ups", "pull ups", "battle ropes", "treadmill running", "sprinting athlete",
+             "running athlete", "jump rope workout", "fitness training", "rowing machine gym"]
 
 shorts:
   seconds: 150             # vertical cut for Instagram Reels + YouTube Shorts (max 180)
