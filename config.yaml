@@ -92,7 +92,7 @@ schedule:
     Fri: 45
     Sat: 40
     Sun: 35
-  publish_time: "17:00"
+  publish_time: "05:00"
   timezone: "America/New_York"
   review_hours: 3          # earliest a new video can go public after it's made
   fill_ahead_days: 4        # the daily run fills empty slots up to this many days ahead
@@ -118,7 +118,7 @@ notify:
 
 comments:
   enabled: true
-  days: ["Mon", "Thu"]     # reply twice a week (saves GitHub minutes)
+  days: []                 # empty = every day (once a day, on the first run)
   max_per_day: 60          # new comments first, then the backlog (newest first); 60 keeps all
                            # channels together under YouTube's free daily limit
   backlog_months: 12       # don't answer comments older than this

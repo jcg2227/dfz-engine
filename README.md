@@ -3,7 +3,7 @@
 Automatic videos for **Discipline Frequency Zone**, built from the `DFZ Library` folder in Google Drive and published to YouTube. Runs free on GitHub Actions.
 
 ## What happens every day (07:00 UTC, ~2 AM New York)
-1. Looks at the publish schedule (Mon 22 min, Wed 25, Fri 30, Sun 45 — all 5 PM New York).
+1. Looks at the publish schedule (every day; length per day in `config.yaml` — all 5 AM New York).
 2. If the next slot in the coming 4 days is empty, it makes one video for it:
    - picks the workout type, and songs whose tempo fits it, ordered as a session
    - cuts your clips on the kick drum, 1080p, DFZ color grade

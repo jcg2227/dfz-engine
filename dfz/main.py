@@ -45,13 +45,18 @@ def publish_slots(cfg: dict, count: int, taken: list[str]) -> list[tuple[dt.date
     tz = ZoneInfo(s["timezone"])
     hh, mm = map(int, s["publish_time"].split(":"))
     earliest = dt.datetime.now(tz) + dt.timedelta(hours=s["review_hours"])
-    taken_set = set(taken)
+    taken_days = set()                       # one video per day: a day counts as taken whatever its time
+    for iso in taken:                        # (so moving publish_time never doubles up a day)
+        try:
+            taken_days.add(dt.datetime.fromisoformat(iso).astimezone(tz).date())
+        except Exception:
+            pass
     slots, day = [], earliest.date()
     while len(slots) < count:
         name = DAYS[day.weekday()]
         if name in s["publish_days"]:
             t = dt.datetime(day.year, day.month, day.day, hh, mm, tzinfo=tz)
-            if t >= earliest and t.isoformat() not in taken_set:
+            if t >= earliest and t.date() not in taken_days:
                 slots.append((t, int(s["publish_days"][name])))
         day += dt.timedelta(days=1)
     return slots

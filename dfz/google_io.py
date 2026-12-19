@@ -150,6 +150,23 @@ def send_email(to: str, subject: str, html: str):
 
 
 # ---------------------------------------------------------------- YouTube
+
+def safe_meta(meta: dict) -> dict:
+    """Title/description/tags YouTube will accept: no < or >, title 1-100 chars, description under 5000 bytes."""
+    import re as _re
+    def clean(t):
+        t = _re.sub(r"</?[A-Za-z][^<>]*>", "", str(t or ""))
+        return _re.sub(r"\s*>\s*", " over ", _re.sub(r"\s*<\s*", " under ", t))
+    m = dict(meta)
+    title = _re.sub(r"\s+", " ", clean(m.get("title"))).strip()[:100].strip()
+    m["title"] = title or "New video"
+    desc = clean(m.get("description"))
+    while len(desc.encode("utf-8")) > 4900:
+        desc = desc[:-200]
+    m["description"] = desc
+    m["tags"] = [clean(t).replace(",", " ").strip() for t in (m.get("tags") or []) if clean(t).strip()]
+    return m
+
 class YouTube:
     def __init__(self):
         self._creds = _creds("DFZ_YT_REFRESH_TOKEN", YT_SCOPES)
@@ -205,6 +222,7 @@ class YouTube:
 
     def upload(self, path: str, meta: dict, publish_at_iso: str, category_id: str = "10",
                ai_disclosure: bool = False, notify: bool = True) -> str:
+        meta = safe_meta(meta)                     # YouTube rejects < > and over-long titles
         body = {
             "snippet": {"title": meta["title"], "description": meta["description"],
                         "tags": meta["tags"], "categoryId": category_id},

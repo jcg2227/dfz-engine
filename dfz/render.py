@@ -153,7 +153,7 @@ def overlay_filter(plan: Plan, cfg: dict, root: str) -> str:
     en = f"gt(t,{a:.3f})"
     f.append(f"drawbox=x=0:y=ih/2-110:w=iw:h=220:color=black@0.5:t=fill:enable='{en}'")
     dt("SESSION COMPLETE", 120, "(w-tw)/2", "(h-th)/2-30", alpha=fade_alpha(a, T - a + 1, 0.6, 1.2), enable=en)
-    dt("SUBSCRIBE FOR A NEW SESSION EVERY WEEK", 30, "(w-tw)/2", "h/2+50", font=fb, color=red,
+    dt("SUBSCRIBE FOR A NEW SESSION EVERY DAY", 30, "(w-tw)/2", "h/2+50", font=fb, color=red,
        alpha=fade_alpha(a + 0.5, T - a + 1, 0.6, 1.2), enable=en)
 
     # Progress bar (bottom)
