@@ -267,12 +267,14 @@ def write(plan: Plan, cfg: dict, live_top_titles: list[str], recent_titles: list
     tag_pool += kw["primary"] + kw["secondary"] + [f"{p} {y}" for p in kw["primary"][:3]] + [
         "workout music", "gym music", "dark techno", "phonk", "discipline frequency zone", "DFZ"]
     tags, seen, total = [], set(), 0
-    for t in tag_pool:  # YouTube caps tags at 500 characters total
-        t = t.strip()
-        if t and t.lower() not in seen and total + len(t) + 1 <= 480:
+    for t in tag_pool:  # YouTube caps tags at 500 characters, counting quotes around multi-word tags
+        t = str(t).replace("{bpm}", "").replace("#", "").replace(",", " ").replace("<", "").replace(">", "")
+        t = " ".join(t.split())
+        cost = len(t) + (2 if " " in t else 0) + 1
+        if t and t.lower() not in seen and total + cost <= 450:
             tags.append(t)
             seen.add(t.lower())
-            total += len(t) + 1
+            total += cost
 
     words = plan.theme_label.split()
     return {

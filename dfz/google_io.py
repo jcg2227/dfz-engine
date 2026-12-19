@@ -164,7 +164,16 @@ def safe_meta(meta: dict) -> dict:
     while len(desc.encode("utf-8")) > 4900:
         desc = desc[:-200]
     m["description"] = desc
-    m["tags"] = [clean(t).replace(",", " ").strip() for t in (m.get("tags") or []) if clean(t).strip()]
+    tags, seen, total = [], set(), 0          # YouTube's own count: tag length, +2 for quotes if it has a space,
+    for t in m.get("tags") or []:             # +1 for the comma; the whole list must stay under 500
+        t = _re.sub(r"[^\w\s'&.+-]", " ", clean(t), flags=_re.UNICODE)
+        t = _re.sub(r"\s+", " ", t).strip()[:30].strip()
+        cost = len(t) + (2 if " " in t else 0) + 1
+        if t and t.lower() not in seen and total + cost <= 450:
+            tags.append(t)
+            seen.add(t.lower())
+            total += cost
+    m["tags"] = tags
     return m
 
 class YouTube:
