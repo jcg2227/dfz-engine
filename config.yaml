@@ -118,7 +118,7 @@ notify:
 
 comments:
   enabled: true
-  days: []                 # empty = every day (once a day, on the first run)
+  days: ["Mon", "Wed", "Fri"]   # 3 times a week (first run of those days)
   max_per_day: 60          # new comments first, then the backlog (newest first); 60 keeps all
                            # channels together under YouTube's free daily limit
   backlog_months: 12       # don't answer comments older than this
