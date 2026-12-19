@@ -152,6 +152,23 @@ meta:                      # Facebook Page + Instagram Reels (filled in during t
 gemini:
   model: "gemini-flash-latest"
 
+# DFZ weight-loss programs: every video ends with a short spoken recommendation (music low underneath),
+# an on-screen card, and the link in the description.
+promo:
+  url: "https://disciplinefrequencyzone.com/"
+  voice: am_michael            # Kokoro voice for the outro recommendation
+  voice_speed: 1.0
+  facts: >
+    DFZ sells at-home, no-equipment weight-loss programs on disciplinefrequencyzone.com:
+    15-Day Kickstart ($19), 30-Day Challenge ($29, most popular), 90-Day Transformation ($59), pay once and keep it.
+    Each has coached follow-along workouts set to DFZ music, a regular and a chair-supported version every day,
+    short videos for every meal (simple meals), weekly shopping lists and a tracker.
+    Made for real bodies starting from real places. The site has a free "Find your daily calories" calculator.
+  description_block: |
+    💪 STRUGGLING WITH WEIGHT LOSS?
+    DFZ at-home programs (no equipment, chair-supported version every day): coached follow-along workouts to DFZ music, simple meal videos, weekly shopping lists and a tracker. 15, 30 or 90 days.
+    🔥 Find your daily calories (free) and pick your program 👉 {url}
+
 # Titles & descriptions (discovery)
 seo:
   footage_credit: "🎥 Footage: Pexels & Pixabay"
@@ -169,12 +186,12 @@ seo:
   keywords:
     lifting:
       primary: ["Gym Motivation Music", "Best Gym Music", "Workout Music", "Gym Workout Songs", "Bodybuilding Music"]
-      secondary: ["Dark Techno Gym Mix", "Beast Mode Workout", "Heavy Lifting Music", "Gym Phonk", "Aggressive Workout Music"]
+      secondary: ["Dark Techno Gym Mix", "Beast Mode Workout", "Fat Burning Gym Music", "Gym Phonk", "Weight Loss Motivation Music"]
     running:
       primary: ["Running Music", "Best Running Music", "Running Mix", "Treadmill Workout Music", "Cardio Music"]
-      secondary: ["Fast Techno for Running", "Running Motivation", "{bpm} BPM Running", "Jogging Music", "Running Playlist"]
+      secondary: ["Fast Techno for Running", "Running Motivation", "Running for Weight Loss", "{bpm} BPM Running", "Fat Burning Cardio Music"]
     hiit:
-      primary: ["HIIT Workout Music", "Workout Mix", "Fat Burning Workout Music", "Cardio Workout Music", "Gym Music"]
+      primary: ["Fat Burning Workout Music", "HIIT Workout Music", "Weight Loss Workout Music", "Cardio Workout Music", "Workout Mix"]
       secondary: ["High Energy Techno", "Circuit Training Music", "Workout Motivation", "Beast Mode", "Gym Phonk Mix"]
     focus:
       primary: ["Dark Techno Mix", "Focus Music", "Deep Focus Techno", "Discipline Music", "Morning Motivation Music"]

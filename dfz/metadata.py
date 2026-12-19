@@ -112,6 +112,10 @@ THE VIDEO
 - Tracks: {tracks}
 - Year to use: {year}
 
+THE AUDIENCE: people who are struggling with weight loss and use this music to get through their workouts
+(plus regular gym-goers). Keep the channel's music-title formula, but where it reads naturally, lean the wording,
+tags and hashtags toward what weight-loss viewers search (fat burning, weight loss workout music, cardio).
+
 PROVEN TITLES ON THIS CHANNEL (highest views first) — learn the pattern, never copy:
 {proven}
 
@@ -133,8 +137,16 @@ Return JSON only:
 {{"titles": [6 different candidate titles],
   "hook": "first description line, max 150 characters, includes the lead phrase naturally",
   "about": "2 short energetic sentences about this session, natural language, no keyword lists",
-  "tags": [15-25 search tags],
-  "hashtags": [3 hashtags, first one #workoutmusic or #gymmusic or #runningmusic],
+  "tags": [30-40 search tags people type on YouTube to find exactly this kind of session: the workout type,
+           the music style, weight-loss / fat-burning workout searches that fit it. Strictly about this video,
+           no random or unrelated words, no brand names except Discipline Frequency Zone],
+  "hashtags": [3 hashtags, first one #workoutmusic or #gymmusic or #runningmusic, all about this video],
+  "outro_pitch": "45-60 words the narrator says at the very end while the music plays low. Speak warmly to someone
+                  struggling with weight loss, in your own words (never a fixed script, different every video):
+                  DFZ has at-home, no-equipment programs (15, 30 or 90 days, with a chair-supported version) and
+                  invite them to visit disciplinefrequencyzone.com to find their daily calorie intake with the free
+                  calculator and pick a program. Say the site as 'discipline frequency zone dot com'. No prices,
+                  no promises of results, no medical claims.",
   "thumb_lines": [2-3 very short UPPERCASE lines, 1-2 words each, e.g. "GYM","MOTIVATION","MUSIC"],
   "thumb_subline": "2-5 UPPERCASE words, e.g. DARK TECHNO GYM MIX"}}"""
 
@@ -257,7 +269,10 @@ def write(plan: Plan, cfg: dict, live_top_titles: list[str], recent_titles: list
     if stream:
         parts.insert(2, "🎵 STREAM THIS MUSIC\n" + "\n".join(stream))
     if links.get("subscribe"):
-        parts.append(f"🔔 New session every Mon · Wed · Fri: {links['subscribe']}")
+        parts.append(f"🔔 A new session every day: {links['subscribe']}")
+    promo = cfg.get("promo") or {}
+    if promo.get("description_block"):                 # after the normal description, before credits/hashtags
+        parts.append(promo["description_block"].strip().format(url=promo.get("url", "")))
     if cfg["seo"].get("footage_credit"):
         parts.append(cfg["seo"]["footage_credit"])
     parts.append(" ".join(hashtags[:3]))
@@ -271,7 +286,7 @@ def write(plan: Plan, cfg: dict, live_top_titles: list[str], recent_titles: list
         t = str(t).replace("{bpm}", "").replace("#", "").replace(",", " ").replace("<", "").replace(">", "")
         t = " ".join(t.split())
         cost = len(t) + (2 if " " in t else 0) + 1
-        if t and t.lower() not in seen and total + cost <= 450:
+        if t and t.lower() not in seen and total + cost <= 490:
             tags.append(t)
             seen.add(t.lower())
             total += cost
@@ -285,5 +300,6 @@ def write(plan: Plan, cfg: dict, live_top_titles: list[str], recent_titles: list
         "tags": tags,
         "thumb_lines": [l.upper() for l in g.get("thumb_lines", [])][:3] or ((words + ["MUSIC"])[:3]),
         "thumb_subline": (g.get("thumb_subline") or "DARK TECHNO GYM MIX").upper(),
+        "outro_pitch": (g.get("outro_pitch") or "").strip(),
         "year": y,
     }

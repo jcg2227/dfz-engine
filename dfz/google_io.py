@@ -169,7 +169,7 @@ def safe_meta(meta: dict) -> dict:
         t = _re.sub(r"[^\w\s'&.+-]", " ", clean(t), flags=_re.UNICODE)
         t = _re.sub(r"\s+", " ", t).strip()[:30].strip()
         cost = len(t) + (2 if " " in t else 0) + 1
-        if t and t.lower() not in seen and total + cost <= 450:
+        if t and t.lower() not in seen and total + cost <= 495:
             tags.append(t)
             seen.add(t.lower())
             total += cost

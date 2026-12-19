@@ -459,9 +459,24 @@ def main():
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         base = os.path.join(args.out, f"dfz_{stamp}_{theme}")
         print(f"[render] for {when:%a %b %d}: {plan.total/60:.1f} min {theme}: {[t['title'] for t in plan.tracks]}")
-        render(plan, cfg, os.path.join(work, f"render_{n}"), base + ".mp4", ROOT, threads=args.threads)
-
         meta = metadata.write(plan, cfg, example_titles, [h['title'] for h in hist], rng, hist)
+        # Spoken weight-loss program recommendation over the last part of the session (music low underneath)
+        promo = cfg.get("promo") or {}
+        if promo.get("url"):
+            try:
+                from . import voice
+                text = meta.get("outro_pitch") or (
+                    "If you're working hard to lose weight and it feels like nothing is moving, you're not alone. "
+                    "D.F.Z. has at-home programs, no equipment, with a chair-supported version every day. "
+                    "Visit discipline frequency zone dot com, find your daily calories for free, and pick your program.")
+                pw = base + "_pitch.wav"
+                d = voice.speak(text, pw, promo.get("voice", "am_michael"), float(promo.get("voice_speed", 1.0)))
+                start = max(plan.total - 12 - d, plan.total * 0.5)       # ends just before "SESSION COMPLETE"
+                plan.extra["pitch"] = {"wav": pw, "dur": d, "start": start}
+                print(f"[voice] outro recommendation: {d:.1f} s at {start / 60:.1f} min")
+            except Exception as e:
+                print(f"[voice] outro recommendation skipped ({e}); the description still has the link")
+        render(plan, cfg, os.path.join(work, f"render_{n}"), base + ".mp4", ROOT, threads=args.threads)
         # Thumbnails:
         #  - files in thumbnails/ (any subfolder) are FINISHED thumbnails, used as they are,
         #    at most `thumbnails.max_uses` times each, least recently used first
@@ -552,10 +567,12 @@ def main():
                 publish_iso = when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
                 try:
                     entry["short_id"] = yt.upload(clip, {
-                        "title": f"{label} 🔥 #Shorts"[:100],
+                        "title": f"{label[:88].strip()} 🔥 #Shorts",          # #Shorts always kept
                         "description": f"Full {plan.minutes}-min mix 👉 https://youtu.be/{vid}\n\n"
+                                       f"💪 Struggling with weight loss? Find your daily calories (free) and an at-home "
+                                       f"program 👉 {(cfg.get('promo') or {}).get('url', 'https://disciplinefrequencyzone.com/')}\n\n"
                                        f"{cfg['channel']['tagline'].capitalize()}.\n#Shorts #gymmusic #workoutmusic",
-                        "tags": meta["tags"][:10]}, publish_iso, cfg["youtube"]["category_id"],
+                        "tags": meta["tags"]}, publish_iso, cfg["youtube"]["category_id"],
                         cfg["youtube"]["ai_disclosure"], notify=False)
                     print(f"[short] YouTube Short {entry['short_id']} goes public with the video")
                 except Exception as e:

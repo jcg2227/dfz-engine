@@ -77,9 +77,25 @@ def render_audio(plan: Plan, cfg: dict, workdir: str) -> str:
             chain.append(f"{prev}[{i}:a]acrossfade=d={xf}:c1=tri:c2=tri{lab}")
             prev = lab
     T = plan.total
-    chain.append(f"[m]atrim=0:{T:.3f},asetpts=N/SR/TB,afade=t=in:d=1.5,"
-                 f"afade=t=out:st={max(T - 6, 0):.3f}:d=6,"
-                 f"loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[a]")
+    pitch = (plan.extra or {}).get("pitch")
+    if not pitch:
+        chain.append(f"[m]atrim=0:{T:.3f},asetpts=N/SR/TB,afade=t=in:d=1.5,"
+                     f"afade=t=out:st={max(T - 6, 0):.3f}:d=6,"
+                     f"loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[a]")
+    else:
+        # The spoken recommendation near the end: the music dips low underneath it, then comes back.
+        s0, d = pitch["start"], pitch["dur"]
+        a0, a1, b0, b1 = s0 - 1.5, s0, s0 + d + 0.4, s0 + d + 2.4     # ramp down / hold / ramp up
+        low = 0.22
+        duck = (f"if(lt(t,{a0:.2f}),1,if(lt(t,{a1:.2f}),1-(1-{low})*(t-{a0:.2f})/{a1 - a0:.2f},"
+                f"if(lt(t,{b0:.2f}),{low},if(lt(t,{b1:.2f}),{low}+(1-{low})*(t-{b0:.2f})/{b1 - b0:.2f},1))))")
+        ins += ["-i", pitch["wav"]]
+        chain.append(f"[m]atrim=0:{T:.3f},asetpts=N/SR/TB,afade=t=in:d=1.5,"
+                     f"afade=t=out:st={max(T - 6, 0):.3f}:d=6,"
+                     f"loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000,volume='{duck}':eval=frame[mm]")
+        ms = int(s0 * 1000)
+        chain.append(f"[{n}:a]aresample=48000,adelay={ms}|{ms},volume=1.6[vv]")
+        chain.append("[mm][vv]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
     run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(chain),
          "-map", "[a]", "-ac", "2", out])
     return out
@@ -147,6 +163,18 @@ def overlay_filter(plan: Plan, cfg: dict, root: str) -> str:
        alpha=fade_alpha(0, intro, 0.6, 0.6), enable=en)
     dt(ch["tagline"], 34, "(w-tw)/2", "(h)/2+70", font=fb, color=red,
        alpha=fade_alpha(0.4, intro - 0.4, 0.6, 0.6), enable=en)
+
+    # Weight-loss program card while the outro recommendation is spoken
+    pitch = (plan.extra or {}).get("pitch")
+    if pitch:
+        p0, p1 = pitch["start"], pitch["start"] + pitch["dur"] + 1.0
+        en = f"between(t,{p0:.3f},{p1:.3f})"
+        f.append(f"drawbox=x=0:y=ih/2-170:w=iw:h=340:color=black@0.6:t=fill:enable='{en}'")
+        dt("STRUGGLING WITH WEIGHT LOSS?", 92, "(w-tw)/2", "h/2-140", alpha=fade_alpha(p0, p1 - p0, 0.6, 0.6), enable=en)
+        dt("15 · 30 · 90-DAY AT-HOME PROGRAMS · NO EQUIPMENT", 34, "(w-tw)/2", "h/2-10", font=fb,
+           alpha=fade_alpha(p0 + 0.4, p1 - p0 - 0.4, 0.6, 0.6), enable=en)
+        dt("DISCIPLINEFREQUENCYZONE.COM", 58, "(w-tw)/2", "h/2+60", font=fb, color=red,
+           alpha=fade_alpha(p0 + 0.8, p1 - p0 - 0.8, 0.6, 0.6), enable=en)
 
     # Outro card
     a = max(T - 10, intro + 1)
