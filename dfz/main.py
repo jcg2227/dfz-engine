@@ -470,7 +470,7 @@ def main():
                     "D.F.Z. has at-home programs, no equipment, with a chair-supported version every day. "
                     "Visit discipline frequency zone dot com, find your daily calories for free, and pick your program.")
                 pw = base + "_pitch.wav"
-                d = voice.speak(text, pw, promo.get("voice", "am_michael"), float(promo.get("voice_speed", 1.0)))
+                d = voice.speak(text, pw, promo.get("voice", "am_fenrir"), float(promo.get("voice_speed", 1.0)))
                 start = max(plan.total - 12 - d, plan.total * 0.5)       # ends just before "SESSION COMPLETE"
                 plan.extra["pitch"] = {"wav": pw, "dur": d, "start": start}
                 print(f"[voice] outro recommendation: {d:.1f} s at {start / 60:.1f} min")

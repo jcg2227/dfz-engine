@@ -156,7 +156,7 @@ gemini:
 # an on-screen card, and the link in the description.
 promo:
   url: "https://disciplinefrequencyzone.com/"
-  voice: am_michael            # Kokoro voice for the outro recommendation
+  voice: am_fenrir             # Kokoro voice "Fenrir" for the outro recommendation
   voice_speed: 1.0
   facts: >
     DFZ sells at-home, no-equipment weight-loss programs on disciplinefrequencyzone.com:
